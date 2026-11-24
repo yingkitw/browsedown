@@ -169,10 +169,11 @@
 - [x] JSON body passthrough — single-JSON-document bodies emitted verbatim as ` ```json ` blocks (shape-detected via serde_json; fetch/batch/watch/MCP all covered) (#89)
 - [x] Sitemap expansion budget — 100 child fetches / 50k URLs; exhaustion drains queued children (#90)
 - [x] Bare `&` non-escaping regression test — html-to-markdown v2.5.0 parity (#91)
+- [x] Parse.ly metadata fallbacks — `parsely-title`/`-author`/`-pub-date`/`-tags`/`-section` on all five chains; JSON-LD context handling verified no-gap (#92, #93)
 
 ## In Progress
 
-_None — v22 cycle complete._
+_None — v23 cycle complete._
 
 ### Scorecard — 2026-10, v16 cycle
 
@@ -228,6 +229,32 @@ Researched via web2md itself: Firecrawl `/map` docs (limit, sitemap params confi
 | 83 | `map --limit N` — cap discovered URLs | Firecrawl `/map?limit=` | ✅ Done |
 | 84 | `map --sitemap` — merge sitemap.xml URLs with page-discovered links (deduped) | Firecrawl `/map` `sitemap="include"` | ✅ Done |
 | 85 | CommonMark escaping quality pass — fixture-probe `1.` list starts, leading `-`/`>` in text, backslash-before-punctuation | Trafilatura 2.3.0 CommonMark escaping (#915/#924) | ✅ Done (ordered-list escape + `>` single-escape fixes) |
+
+### Brainstorming v23 — Readability.js 0.5.0→0.6.0 diff (dogfooded research)
+
+Researched via web2md itself: `mozilla/readability` compare 0.5.0...0.6.0 via the GitHub API (41 commits; tags carry no release notes). Crawl4AI/html-to-markdown mined in v22.
+
+| # | Feature | Beats | Status |
+|---|---|---|---|
+| 92 | Parse.ly metadata — `parsely-title` / `parsely-author` / `parsely-pub-date` / `parsely-tags` / `parsely-section` as late fallbacks on all five metadata chains | Readability 0.6.0 #865 | ✅ Done |
+| 93 | JSON-LD context robustness — probe `@type` arrays and `@context`-URL handling | Readability 0.6.0 #833/#940 (schema.org contexts), Trafilatura 2.4.0 #1035 | ✅ Verified no-gap (our matcher never compares `@context`; string + array `@type` already handled) |
+
+**Skipped**: data-table-preserving div deletion (our stripping is keyword/semantic-tag based, not content-score deletion — no analogous behavior); `noscript` single-image copy (we deliberately skip JS-only fallbacks; lazy attrs now covered by #86); link-density API knob (internal); footnote negative-class removal (our keyword list never included `footnote`).
+
+### Scorecard — v23 cycle
+
+| Dimension | Score | Evidence |
+|-----------|-------|----------|
+| Correctness & coverage | 5 | 460 tests (+2): all five Parse.ly chains + priority/comma/repeat semantics |
+| Extraction fidelity | 5 | Real-world CMS metadata (Parse.ly is on millions of publisher pages) now captured even without OG/Dublin Core |
+| Conversion quality | 4 | Unchanged |
+| CLI ergonomics | 4 | Unchanged — fallback-chain extensions surface through existing fields |
+| Maintainability | 4 | 0 clippy warnings; one `collect_parsely_meta` helper reused five ways |
+| Docs alignment | 5 | SPEC/MEMORY/TODO updated in the same change set |
+| Footprint | 5 | No new dependencies |
+| Performance | 4 | One extra meta scan per chain only when earlier sources miss |
+
+Weakest: conversion quality untouched two cycles — v24 candidate: XML body passthrough (parked, no dogfooding hit yet); probing nested `<ol>`-in-`<li>` rendering (Readability #914 analog).
 
 ### Brainstorming v22 — new surfaces mined (Crawl4AI, html-to-markdown)
 

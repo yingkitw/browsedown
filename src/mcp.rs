@@ -3,9 +3,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
 use crate::html_meta::{
-    collect_meta_property_values, extract_attr, extract_html_lang, extract_json_ld_field,
-    extract_json_ld_string_list, extract_link_rel, extract_meta_content, iter_json_ld_blocks,
-    extract_anchor_rel,
+    collect_meta_attr_values, collect_meta_property_values, extract_attr, extract_html_lang,
+    extract_json_ld_field, extract_json_ld_string_list, extract_link_rel, extract_meta_content,
+    iter_json_ld_blocks, extract_anchor_rel,
 };
 use crate::html_util::{find_ci, strip_html_tags};
 use crate::{Browser, BrowserOptions, ConvertOptions, PageToMarkdown};
@@ -650,13 +650,16 @@ fn escape_yaml_string(s: &str) -> String {
 
 /// Extract metadata (title, description, author, publication date, image, headline, site name, keywords, categories, excerpt, canonical URL, language) from HTML.
 pub fn extract_metadata(html: &str) -> PageMetadata {
-    let title = extract_title(html).or_else(|| extract_dublin_core(html, "title"));
+    let title = extract_title(html)
+        .or_else(|| extract_dublin_core(html, "title"))
+        .or_else(|| extract_meta_content(html, "name", "parsely-title"));
     let description = extract_meta_content(html, "name", "description")
         .or_else(|| extract_meta_content(html, "property", "og:description"))
         .or_else(|| extract_dublin_core(html, "description"));
     let author = extract_meta_content(html, "name", "author")
         .or_else(|| extract_json_ld_author(html))
-        .or_else(|| extract_dublin_core(html, "creator"));
+        .or_else(|| extract_dublin_core(html, "creator"))
+        .or_else(|| collect_parsely_meta(html, "parsely-author", true).first().cloned());
     let published_date = extract_published_date(html);
     let image = extract_meta_content(html, "property", "og:image")
         .or_else(|| extract_json_ld_image(html));
@@ -810,6 +813,29 @@ fn extract_published_date(html: &str) -> Option<String> {
         .or_else(|| extract_time_datetime(html))
         .or_else(|| extract_json_ld_field(html, "datePublished"))
         .or_else(|| extract_dublin_core(html, "date"))
+        .or_else(|| extract_meta_content(html, "name", "parsely-pub-date"))
+}
+
+/// Parse.ly meta-tag values (`<meta name="parsely-tags" content="...">`).
+/// The Parse.ly convention allows repeated metas and comma-separated lists
+/// alike, so both are collected; `split_commas` controls the latter.
+fn collect_parsely_meta(html: &str, name: &str, split_commas: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    for v in collect_meta_attr_values(html, "name", name) {
+        if split_commas {
+            out.extend(
+                v.split(',')
+                    .map(|t| t.trim().to_string())
+                    .filter(|t| !t.is_empty()),
+            );
+        } else {
+            let t = v.trim();
+            if !t.is_empty() {
+                out.push(t.to_string());
+            }
+        }
+    }
+    out
 }
 
 /// Dublin Core / DCTERMS meta fallback (`DC.{field}` or `dcterms.{field}`).
@@ -887,6 +913,11 @@ fn extract_keywords(html: &str) -> Option<Vec<String>> {
         }
     }
 
+    let parsely_tags = collect_parsely_meta(html, "parsely-tags", true);
+    if !parsely_tags.is_empty() {
+        return Some(parsely_tags);
+    }
+
     extract_json_ld_string_list(html, "keywords", true)
 }
 
@@ -897,6 +928,10 @@ fn extract_categories(html: &str) -> Option<Vec<String>> {
     let categories = collect_meta_property_values(html, "article:section");
     if !categories.is_empty() {
         return Some(categories);
+    }
+    let parsely_sections = collect_parsely_meta(html, "parsely-section", false);
+    if !parsely_sections.is_empty() {
+        return Some(parsely_sections);
     }
     extract_json_ld_string_list(html, "articleSection", false)
 }
@@ -1530,6 +1565,40 @@ mod tests {
         let html = r#"<html><head><meta name="dcterms.creator" content="Terms Author"></head><body></body></html>"#;
         let meta = extract_metadata(html);
         assert_eq!(meta.author, Some("Terms Author".to_string()));
+    }
+
+    /// Readability 0.6.0 #865 parity: Parse.ly meta tags feed every chain
+    /// as a late fallback (title, author, pub-date, tags, section).
+    #[test]
+    fn extract_metadata_parsely_fallbacks() {
+        let html = r#"<html><head>
+        <meta name="parsely-title" content="Parsed Title">
+        <meta name="parsely-author" content="Jane Doe">
+        <meta name="parsely-pub-date" content="2026-11-20T09:00:00Z">
+        <meta name="parsely-tags" content="rust, cli">
+        <meta name="parsely-section" content="Dev Tools">
+        </head><body></body></html>"#;
+        let meta = extract_metadata(html);
+        assert_eq!(meta.title.as_deref(), Some("Parsed Title"));
+        assert_eq!(meta.author.as_deref(), Some("Jane Doe"));
+        assert_eq!(meta.published_date.as_deref(), Some("2026-11-20T09:00:00Z"));
+        assert_eq!(meta.keywords.as_deref(), Some(&["rust", "cli"].map(String::from).to_vec()[..]));
+        assert_eq!(meta.categories.as_deref(), Some(&["Dev Tools".to_string()][..]));
+    }
+
+    /// Higher-priority sources beat Parse.ly; comma lists split; repeated
+    /// metas accumulate.
+    #[test]
+    fn parsely_meta_is_lowest_priority_and_splits_commas() {
+        let html = r#"<html><head>
+        <meta name="author" content="Primary Author">
+        <meta name="parsely-author" content="P1, P2">
+        <meta name="parsely-author" content="P3">
+        </head><body></body></html>"#;
+        let meta = extract_metadata(html);
+        assert_eq!(meta.author.as_deref(), Some("Primary Author"));
+        let tags = collect_parsely_meta(html, "parsely-author", true);
+        assert_eq!(tags, ["P1", "P2", "P3"].map(String::from).to_vec());
     }
 
     #[test]

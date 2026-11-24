@@ -57,7 +57,7 @@ When URL filtering is enabled, Web2MD also loads `~/.web2md/blacklist.txt` if it
 - External links, `mailto:`, fragments, and blacklisted URLs are not followed
 - Output: `--output <dir>` writes one `.md` file per page; without `--output`, pages are printed separated by `---` headers
 - Requires `--format markdown` (default), `--format llms-txt`, `--format atom`, or `--format rss` (`--format json` / `--format html` are incompatible with `--depth`)
-- **`--sitemap-only`**: with `--depth > 0`, fetch `{origin}/sitemap.xml`, recursively expand any nested `<sitemapindex>` documents, and convert those URLs only — do not follow in-page links (≈ Firecrawl sitemap-only crawl)
+- **`--sitemap-only`**: with `--depth > 0`, fetch `{origin}/sitemap.xml`, recursively expand any nested `<sitemapindex>` documents, and convert those URLs only — do not follow in-page links (≈ Firecrawl sitemap-only crawl). Expansion is budgeted: at most 100 child-sitemap fetches and 50 000 collected URLs (Crawl4AI 0.9.6 "unbounded sitemap seeder" hardening parity); the budget warning goes to stderr and already-fetched children are still harvested
 - **`--max-pages N`**: stop after converting N pages (applies to both link-following and sitemap-only crawls)
 - **`--path-prefix` / `--path-exclude`**: restrict crawl targets by URL path prefix (e.g. `--path-prefix /docs --path-exclude /docs/internal`)
 

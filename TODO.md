@@ -167,10 +167,12 @@
 - [x] Definition lists: `<dl>/<dt>/<dd>` → `- **Term**: definition` bullets; orphan `<dd>` plain bullet (#87)
 - [x] Code-block language hints: `lang-`, `highlight-source-`, `brush:`, `data-lang` variants (#88)
 - [x] JSON body passthrough — single-JSON-document bodies emitted verbatim as ` ```json ` blocks (shape-detected via serde_json; fetch/batch/watch/MCP all covered) (#89)
+- [x] Sitemap expansion budget — 100 child fetches / 50k URLs; exhaustion drains queued children (#90)
+- [x] Bare `&` non-escaping regression test — html-to-markdown v2.5.0 parity (#91)
 
 ## In Progress
 
-_None — v21 cycle complete._
+_None — v22 cycle complete._
 
 ### Scorecard — 2026-10, v16 cycle
 
@@ -226,6 +228,32 @@ Researched via web2md itself: Firecrawl `/map` docs (limit, sitemap params confi
 | 83 | `map --limit N` — cap discovered URLs | Firecrawl `/map?limit=` | ✅ Done |
 | 84 | `map --sitemap` — merge sitemap.xml URLs with page-discovered links (deduped) | Firecrawl `/map` `sitemap="include"` | ✅ Done |
 | 85 | CommonMark escaping quality pass — fixture-probe `1.` list starts, leading `-`/`>` in text, backslash-before-punctuation | Trafilatura 2.3.0 CommonMark escaping (#915/#924) | ✅ Done (ordered-list escape + `>` single-escape fixes) |
+
+### Brainstorming v22 — new surfaces mined (Crawl4AI, html-to-markdown)
+
+Researched via web2md itself: repos never mined before — `unclecode/crawl4ai` (v0.9.4–v0.9.6, latest 2026-11-20; security releases, details via its CHANGELOG.md) and `JohannesKaufmann/html-to-markdown` (v2.5.0–v2.5.2, latest 2026-06-07). Re-confirmed Firecrawl (still v2.11.0) and Jina (no releases) — mined in prior cycles.
+
+| # | Feature | Beats | Status |
+|---|---|---|---|
+| 90 | Sitemap expansion budget — max 100 child-sitemap fetches / 50k page URLs in `expand_sitemap` (`_with_caps` seam); exhaustion drains already-fetched children instead of discarding them | Crawl4AI 0.9.6 unbounded-sitemap-seeder hardening | ✅ Done |
+| 91 | Bare `&` non-escaping — probe confirmed we already match html-to-markdown v2.5.0 ("don't escape & anymore"); deliverable is the regression test | html-to-markdown v2.5.0 | ✅ Verified no-op + regression test |
+
+**Skipped**: Crawl4AI SSRF/browser-context advisories (multi-tenant-server threat model — web2md is a local CLI); html-to-markdown table cell-padding option (we auto-trim cells); "link no longer falls back to title" (our `link_label` fallback chain is deliberate and richer).
+
+### Scorecard — v22 cycle
+
+| Dimension | Score | Evidence |
+|-----------|-------|----------|
+| Correctness & coverage | 5 | 458 tests (+3); budget tests mockito-backed incl. the drain-not-discard behavior |
+| Extraction fidelity | 4 | Unchanged — robustness cycle, not extraction |
+| Conversion quality | 4 | Unchanged; `&` behavior locked in by test |
+| CLI ergonomics | 4 | Unchanged — caps are fixed constants, no new flags |
+| Maintainability | 4 | 0 clippy warnings; `_with_caps` seam keeps caps testable without 100 mock routes |
+| Docs alignment | 5 | SPEC/MEMORY/TODO updated in the same change set |
+| Footprint | 5 | No new dependencies |
+| Performance | 4 | Budget only caps pathological sitemap indexes; normal paths unchanged |
+
+Weakest: extraction/conversion unchanged this cycle — v23 candidates: XML body passthrough if a dogfooding hit occurs; Readability.js 0.6.0 diff (no release notes available via tags).
 
 ### Brainstorming v21 — audit-driven (research found no new competitor surface)
 

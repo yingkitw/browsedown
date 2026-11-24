@@ -679,6 +679,16 @@ mod tests {
         assert!(md.contains("Tom & Jerry"));
     }
 
+    /// html-to-markdown v2.5.0 parity: bare `&` is not escaped — CommonMark
+    /// only needs `&` escaped when it could form an entity reference, and
+    /// real source entities are decoded to their glyphs before this point.
+    #[test]
+    fn ampersand_not_escaped() {
+        let md = parse_html("<p>AT&T and R&amp;D</p>");
+        assert!(md.contains("AT&T and R&D"), "got: {md}");
+        assert!(!md.contains("\\&"), "got: {md}");
+    }
+
     #[test]
     fn converts_nested_bold_and_italic() {
         let md = parse_html("<p><strong>bold</strong> and <em>italic</em></p>");

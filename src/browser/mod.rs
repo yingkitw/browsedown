@@ -326,11 +326,26 @@ impl Browser {
     /// Resolves relative `<loc>` values against the sitemap URL, follows nested
     /// `<sitemapindex>` documents up to a fixed depth, and filters blacklisted URLs.
     pub async fn expand_sitemap(&self, sitemap_url: &str, xml: &str) -> Vec<String> {
+        // Generous budget: any legitimate sitemap file holds at most ~50k URLs
+        // (Google's per-file limit). The caps exist to keep a hostile index
+        // (thousands of child sitemaps) from causing unbounded fetches/memory
+        // — Crawl4AI 0.9.6 closed the same "unbounded sitemap seeder" issue.
+        self.expand_sitemap_with_caps(sitemap_url, xml, 100, 50_000).await
+    }
+
+    pub async fn expand_sitemap_with_caps(
+        &self,
+        sitemap_url: &str,
+        xml: &str,
+        max_sitemap_fetches: usize,
+        max_page_urls: usize,
+    ) -> Vec<String> {
         const MAX_DEPTH: usize = 5;
         let mut page_urls = Vec::new();
         let mut seen = HashSet::new();
         let mut queue = VecDeque::new();
         queue.push_back((sitemap_url.to_string(), xml.to_string(), 0usize));
+        let mut fetches = 0usize;
 
         while let Some((base, xml, depth)) = queue.pop_front() {
             let base_url = match Url::parse(&base) {
@@ -350,13 +365,30 @@ impl Browser {
                     if !seen.insert(loc.clone()) {
                         continue;
                     }
+                    if fetches >= max_sitemap_fetches || page_urls.len() >= max_page_urls {
+                        eprintln!(
+                            "warning: sitemap expansion budget exhausted after {} fetch(es), {} URL(s)",
+                            fetches, page_urls.len()
+                        );
+                        // Drain the already-fetched children; no further fetches.
+                        break;
+                    }
+                    fetches += 1;
                     match self.fetch(&loc).await {
                         Ok(child) => queue.push_back((loc, child, depth + 1)),
                         Err(e) => eprintln!("warning: failed to fetch sitemap {}: {}", loc, e),
                     }
                 }
             } else {
-                page_urls.extend(locs);
+                let room = max_page_urls.saturating_sub(page_urls.len());
+                page_urls.extend(locs.into_iter().take(room));
+                if page_urls.len() >= max_page_urls {
+                    eprintln!(
+                        "warning: sitemap URL budget exhausted after {} fetch(es), {} URL(s)",
+                        fetches, page_urls.len()
+                    );
+                    return page_urls;
+                }
             }
         }
         page_urls

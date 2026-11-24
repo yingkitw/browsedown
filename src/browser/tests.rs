@@ -677,6 +677,79 @@ async fn expand_sitemap_follows_index_and_urlset() {
     assert!(urls.contains(&"https://example.com/page2".to_string()));
 }
 
+/// Crawl4AI 0.9.6 parity: sitemap index following must respect the fetch
+/// budget — children beyond the cap are not fetched and their URLs never
+/// appear in the output.
+#[tokio::test]
+async fn expand_sitemap_caps_child_sitemap_fetches() {
+    let mut server = mockito::Server::new_async().await;
+    let index = r#"<?xml version="1.0" encoding="UTF-8"?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <sitemap><loc>s1.xml</loc></sitemap>
+  <sitemap><loc>s2.xml</loc></sitemap>
+  <sitemap><loc>s3.xml</loc></sitemap>
+</sitemapindex>"#;
+    let urlset = r#"<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://example.com/page</loc></url>
+</urlset>"#;
+    server
+        .mock("GET", "/sitemap.xml")
+        .with_status(200)
+        .with_header("content-type", "application/xml")
+        .with_body(index)
+        .create_async()
+        .await;
+    for path in ["/s1.xml", "/s2.xml"] {
+        server
+            .mock("GET", path)
+            .with_status(200)
+            .with_header("content-type", "application/xml")
+            .with_body(urlset)
+            .create_async()
+            .await;
+    }
+
+    let browser = Browser::new(BrowserOptions {
+        load_user_blacklist: false,
+        ..Default::default()
+    })
+    .unwrap();
+    let sitemap_url = format!("{}/sitemap.xml", server.url());
+    let xml = browser.fetch(&sitemap_url).await.unwrap();
+    let urls = browser
+        .expand_sitemap_with_caps(&sitemap_url, &xml, 2, 50_000)
+        .await;
+
+    // Only s1 and s2 were fetched (budget 2); s3's content never arrives.
+    assert_eq!(urls.len(), 2, "got: {urls:?}");
+}
+
+/// The page-URL budget truncates leaf urlsets, not just index following.
+#[tokio::test]
+async fn expand_sitemap_caps_page_urls() {
+    let mut locs = String::new();
+    for i in 0..5 {
+        locs.push_str(&format!(
+            "<url><loc>https://example.com/p{i}</loc></url>"
+        ));
+    }
+    let urlset = format!(
+        r#"<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{locs}</urlset>"#
+    );
+    let browser = Browser::new(BrowserOptions {
+        load_user_blacklist: false,
+        ..Default::default()
+    })
+    .unwrap();
+    let urls = browser
+        .expand_sitemap_with_caps("https://example.com/sitemap.xml", &urlset, 100, 3)
+        .await;
+    assert_eq!(urls.len(), 3, "got: {urls:?}");
+    assert!(urls[0].ends_with("/p0"));
+    assert!(urls[2].ends_with("/p2"));
+}
+
 #[tokio::test]
 async fn enforce_delay_throttles_per_host() {
     let opts = BrowserOptions {

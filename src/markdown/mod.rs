@@ -268,12 +268,29 @@ impl PageToMarkdown {
         )
     }
 
+    /// A JSON body (API response, no HTML) must not run through HTML→Markdown
+    /// conversion — whitespace collapsing, entity decoding, dedup and Markdown
+    /// escaping all corrupt it. Detect authoritatively via `serde_json` (works
+    /// from cached bodies with no content-type plumbing) and emit a verbatim
+    /// fenced block. HTML pages never parse as JSON, so this can't misfire.
+    fn json_passthrough(body: &str) -> Option<String> {
+        let trimmed = body.trim();
+        if !trimmed.starts_with('{') && !trimmed.starts_with('[') {
+            return None;
+        }
+        serde_json::from_str::<serde_json::Value>(trimmed).ok()?;
+        Some(format!("```json\n{trimmed}\n```"))
+    }
+
     /// Convert with full Trafilatura-style options (precision/recall/comments).
     pub fn convert_with(
         html: &str,
         opts: &ConvertOptions,
         exclude_selectors: &[String],
     ) -> Result<String> {
+        if let Some(json) = Self::json_passthrough(html) {
+            return Ok(json);
+        }
         let original_html = html.to_string();
         let profile = ExtractionProfile::for_page_type(Self::detect_page_type(&original_html));
         let use_main = if opts.favor_recall {
@@ -440,6 +457,10 @@ impl PageToMarkdown {
         exclude_selectors: &[String],
         mut on_block: impl FnMut(String),
     ) -> Result<()> {
+        if let Some(json) = Self::json_passthrough(html) {
+            on_block(json);
+            return Ok(());
+        }
         let original_html = html.to_string();
         let profile = ExtractionProfile::for_page_type(Self::detect_page_type(&original_html));
         let use_main = if opts.favor_recall {

@@ -166,10 +166,11 @@
 - [x] Lazy-loading image attrs in `--format images` — `data-src`/`data-lazy-src`/`data-original`/`data-lazy` + `data-srcset`/`data-lazy-srcset`, placeholder-src fallback (#86)
 - [x] Definition lists: `<dl>/<dt>/<dd>` → `- **Term**: definition` bullets; orphan `<dd>` plain bullet (#87)
 - [x] Code-block language hints: `lang-`, `highlight-source-`, `brush:`, `data-lang` variants (#88)
+- [x] JSON body passthrough — single-JSON-document bodies emitted verbatim as ` ```json ` blocks (shape-detected via serde_json; fetch/batch/watch/MCP all covered) (#89)
 
 ## In Progress
 
-_None — v20 cycle complete._
+_None — v21 cycle complete._
 
 ### Scorecard — 2026-10, v16 cycle
 
@@ -225,6 +226,35 @@ Researched via web2md itself: Firecrawl `/map` docs (limit, sitemap params confi
 | 83 | `map --limit N` — cap discovered URLs | Firecrawl `/map?limit=` | ✅ Done |
 | 84 | `map --sitemap` — merge sitemap.xml URLs with page-discovered links (deduped) | Firecrawl `/map` `sitemap="include"` | ✅ Done |
 | 85 | CommonMark escaping quality pass — fixture-probe `1.` list starts, leading `-`/`>` in text, backslash-before-punctuation | Trafilatura 2.3.0 CommonMark escaping (#915/#924) | ✅ Done (ordered-list escape + `>` single-escape fixes) |
+
+### Brainstorming v21 — audit-driven (research found no new competitor surface)
+
+Researched via web2md itself: Firecrawl releases (`fetch api.github.com/...releases`) — latest still v2.11.0, fully mined in v3/v5; Jina Reader releases `[]` (none ever, commits end 2026-05). No new deterministic gaps on any competitor surface.
+
+Cycle instead driven by a dogfooding bug found while researching: fetching JSON API endpoints through the default pipeline emitted mangled, unparseable JSON (escape sequences decoded, markdown escaping applied).
+
+| # | Feature | Beats | Status |
+|---|---|---|---|
+| 89 | JSON body passthrough — body parsing as a single JSON document (serde_json check, cache-proof shape detection) emitted verbatim as a ` ```json ` fenced block; covers `fetch`/`batch`/`watch`/`MCP` via both conversion entry points | Firecrawl/Jina content-type detection | ✅ Done |
+
+**Skipped**: XML/RSS passthrough (feeds better served by `--format atom`/`rss`; sitemap XML has dedicated paths) — revisit if dogfooding hits it.
+
+Housekeeping: removed pre-existing duplicated `#[test]` attribute in `html_to_md.rs` tests.
+
+### Scorecard — v21 cycle
+
+| Dimension | Score | Evidence |
+|-----------|-------|----------|
+| Correctness & coverage | 5 | 455 tests (+5: JSON verbatim, array body, malformed JSON, JSONL, progressive path, JSON-LD regression) |
+| Extraction fidelity | 5 | API endpoints round-trip end-to-end (verified: GitHub commits JSON now parses cleanly after conversion) |
+| Conversion quality | 4 | No HTML-path regressions; JSON emitted verbatim without escaping artifacts |
+| CLI ergonomics | 4 | Zero-flag fix — no new surface to document |
+| Maintainability | 4 | 0 clippy warnings; one shared guard helper, two call sites |
+| Docs alignment | 5 | SPEC/MEMORY/TODO updated in the same change set |
+| Footprint | 5 | No new dependencies (serde_json already present) |
+| Performance | 4 | One trim+parse check only on non-`{`/`[` bodies; JSON pages skip the full conversion pipeline (faster) |
+
+Weakest: conversion quality unchanged — v20's candidate for XML passthrough stays parked pending a real dogfooding hit.
 
 ### Brainstorming v20 — competitive intelligence (dogfooded research)
 

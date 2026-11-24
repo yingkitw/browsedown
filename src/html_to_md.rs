@@ -782,7 +782,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn handles_mismatched_close_tags() {
         let md = parse_html("<p>Content</div><p>More content</p>");
         assert!(md.contains("Content"));

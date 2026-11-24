@@ -195,6 +195,70 @@ fn code_block_language_python() {
 }
 
 #[test]
+fn json_body_emitted_verbatim() {
+    let body = r##"{"count": 2, "items": ["a*b", "#tag"]}"##;
+    let md = PageToMarkdown::convert(body, false, false, false, &[]).unwrap();
+    assert!(md.starts_with("```json\n"), "got: {md}");
+    // Verbatim: markdown-special characters and whitespace survive.
+    assert!(md.contains("a*b"));
+    assert!(md.contains("#tag"));
+    assert!(md.ends_with("\n```"));
+    // No prose, no dedup, no escaping artifacts.
+    assert!(!md.contains("\\*"));
+}
+
+#[test]
+fn json_array_body_emitted_verbatim() {
+    let body = "[\n  {\"url\": \"https://example.com\"}\n]";
+    let md = PageToMarkdown::convert(body, false, false, false, &[]).unwrap();
+    assert!(md.contains("```json"), "got: {md}");
+    assert!(md.contains("https://example.com"));
+}
+
+#[test]
+fn malformed_json_body_goes_through_html_conversion() {
+    let body = "{ not json ...";
+    let md = PageToMarkdown::convert(body, false, false, false, &[]).unwrap();
+    assert!(!md.contains("```json"), "got: {md}");
+    assert!(md.contains("not json"));
+}
+
+#[test]
+fn jsonl_body_is_not_json_passthrough() {
+    // Two JSON objects — not a valid single JSON document — so it
+    // falls through to the normal (plain-text) conversion path.
+    let body = "{\"a\":1}\n{\"b\":2}";
+    let md = PageToMarkdown::convert(body, false, false, false, &[]).unwrap();
+    assert!(!md.contains("```json"), "got: {md}");
+}
+
+#[test]
+fn json_body_progressive_path_single_block() {
+    let mut blocks = Vec::new();
+    PageToMarkdown::convert_progressive(
+        "{\"ok\": true}",
+        false,
+        false,
+        false,
+        &[],
+        |b| blocks.push(b),
+    )
+    .unwrap();
+    assert_eq!(blocks.len(), 1);
+    assert!(blocks[0].starts_with("```json"));
+    assert!(blocks[0].contains("\"ok\": true"));
+}
+
+#[test]
+fn html_page_starting_with_braces_not_json() {
+    // An HTML page that *contains* JSON-LD still converts normally.
+    let html = r#"<html><head><script type="application/ld+json">{"@type":"Article"}</script></head><body><p>Hi</p></body></html>"#;
+    let md = PageToMarkdown::convert(html, false, false, false, &[]).unwrap();
+    assert!(md.contains("Hi"));
+    assert!(!md.contains("```json"));
+}
+
+#[test]
 fn code_block_no_language_stays_plain() {
     let html = r#"<pre><code>plain code</code></pre>"#;
     let md = PageToMarkdown::convert(html, false, false, false, &[]).unwrap();

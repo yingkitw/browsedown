@@ -405,6 +405,7 @@ Trafilatura-style plain XML:
 5. **PageToMarkdown.convert()** → Markdown
    - Apply `ConvertOptions`: `--precision` / `--recall` adjust main-content score thresholds and boilerplate stripping; `--no-comments` skips forum comment append
    - Detect page type (`article` / `forum` / `product` / `page`) and apply extraction profile: article/product prefer main-content; product prefers keeping images
+   - JSON body passthrough: a body that parses as a single JSON document (authoritative `serde_json` check; works from cached bodies with no content-type plumbing) is emitted verbatim as a ` ```json ` fenced block instead of running through HTML→Markdown conversion (entity decoding, dedup, escaping would corrupt it) — Firecrawl/Jina content-type parity
    - Extract main content if `main_content` is true or the profile prefers it (Trafilatura-style fallback: score semantic tags with bonus, top-level blocks, paragraph clusters; pick best candidate; strip boilerplate; fall back to JSON-LD `articleBody` / `description` or Open Graph description when heuristics score ≤ 100)
    - Strip `<script>`, `<style>`, `<iframe>`
    - Strip `<nav>`, `<footer>`, `<aside>`, `<noscript>`, `<form>`, `<header>` (unless `keep_header`), HTML comments

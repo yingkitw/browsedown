@@ -284,8 +284,9 @@ fn convert_element(
             out.push_str(&convert_table(element));
             out.push('\n');
         }
+        "dl" => convert_definition_list(element, out),
         "html" | "head" | "body" | "span" | "label" | "small" | "time"
-        | "abbr" | "mark" | "td" | "th" | "tr" | "tbody" | "thead" | "tfoot" | "dl" | "dt"
+        | "abbr" | "mark" | "td" | "th" | "tr" | "tbody" | "thead" | "tfoot" | "dt"
         | "dd" | "form" | "input" | "button" | "select" | "option" | "textarea" | "video"
         | "audio" | "source" | "iframe" | "noscript" | "script" | "style" | "meta" | "link"
         | "title" => convert_children(element, out, in_pre, in_code, in_anchor),
@@ -343,6 +344,43 @@ fn convert_list(element: ElementRef<'_>, out: &mut String, ordered: bool) {
         convert_children(li, &mut inner, false, false, false);
         out.push_str(inner.trim());
         out.push('\n');
+    }
+    out.push_str("\n\n");
+}
+
+/// Render `<dl>` as a bulleted term list: each `<dt>` opens a bullet with a bold
+/// term and following `<dd>` definitions are appended to it. CommonMark has no
+/// definition-list syntax, so `- **Term**: definition` reads everywhere.
+/// A `<dd>` without a preceding `<dt>` becomes its own plain bullet.
+fn convert_definition_list(element: ElementRef<'_>, out: &mut String) {
+    out.push_str("\n\n");
+    let mut has_term = false;
+    for child in element.children() {
+        let Some(item) = ElementRef::wrap(child) else {
+            continue;
+        };
+        let mut inner = String::new();
+        convert_children(item, &mut inner, false, false, false);
+        let text = inner.trim();
+        if text.is_empty() {
+            continue;
+        }
+        match item.value().name() {
+            "dt" => {
+                out.push_str(&format!("- **{text}**:"));
+                has_term = true;
+            }
+            "dd" => {
+                if !has_term {
+                    out.push_str("- ");
+                } else {
+                    out.push(' ');
+                }
+                out.push_str(text);
+                out.push('\n');
+            }
+            _ => continue,
+        }
     }
     out.push_str("\n\n");
 }
@@ -609,6 +647,30 @@ mod tests {
         let md = parse_html("<ul><li>one</li><li>two</li></ul>");
         assert!(md.contains("one"));
         assert!(md.contains("two"));
+    }
+
+    #[test]
+    fn converts_definition_list() {
+        let md = parse_html(
+            r#"<dl><dt>Rust</dt><dd>Fast</dd><dt>Python</dt><dd>Easy</dd></dl>"#,
+        );
+        assert!(md.contains("- **Rust**: Fast"), "got: {md}");
+        assert!(md.contains("- **Python**: Easy"), "got: {md}");
+    }
+
+    #[test]
+    fn definition_list_dd_without_dt_is_plain_bullet() {
+        let md = parse_html("<dl><dd>orphan</dd></dl>");
+        assert!(md.contains("- orphan"), "got: {md}");
+        assert!(!md.contains("**"), "got: {md}");
+    }
+
+    #[test]
+    fn definition_list_keeps_inline_markup_in_terms() {
+        let md = parse_html(
+            r#"<dl><dt><em>Emph</em></dt><dd>Defined</dd></dl>"#,
+        );
+        assert!(md.contains("- ***Emph***: Defined"), "got: {md}");
     }
 
     #[test]

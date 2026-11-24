@@ -410,11 +410,12 @@ Trafilatura-style plain XML:
    - Strip `<nav>`, `<footer>`, `<aside>`, `<noscript>`, `<form>`, `<header>` (unless `keep_header`), HTML comments
    - Strip boilerplate elements by `class`/`id` keywords (cookie, consent, gdpr, social, share, breadcrumb, newsletter, subscribe, popup, modal, overlay, toolbar, flash, advert, related-posts, etc.); strip any element with the HTML `hidden` attribute (never-rendered chrome)
    - Strip elements matching `--exclude-selector` (`.class` or `#id`)
-   - Extract code languages from `<code class="language-xxx">`
+   - Extract code language hints: `class="language-xxx"`, `class="lang-xxx"`, `class="highlight-source-xxx"`, `class="brush: xxx;"` (SyntaxHighlighter), `data-lang="xxx"` (Trafilatura 2.4 parity)
    - Strip `<img>` unless `include_images` is true or the product profile prefers images
    - MathML TeX annotations (`<annotation encoding="application/x-tex">`) render as `$$…$$` display math (Trafilatura 2.3 parity; non-TeX annotations stay plain text)
    - **html_to_md::parse_html()** — DOM walk via `scraper`/html5ever:
      - Headings, paragraphs, links, images, lists, tables, blockquotes, inline bold/italic
+     - Definition lists (`<dl>`): each `<dt>` opens a `- **Term**:` bullet, following `<dd>` definitions are appended; orphan `<dd>` becomes a plain bullet (CommonMark has no `<dl>` syntax)
      - HTML entity decoding (`&amp;`, `&#169;`, etc.)
      - Markdown control-character escaping in plain text (`*`, `#`, `_`, etc.)
      - Ordered-list markers at line start (`1.`, `123)`) are escaped so numbered paragraphs stay paragraphs (1–9 digits, CommonMark rule); `>` is single-escaped everywhere
@@ -509,6 +510,7 @@ No LLM, fully deterministic (≈ Firecrawl `links` format, free).
 
 - Relative `src` URLs are resolved to absolute using the page URL as base.
 - `<img srcset>` density variants and `<picture><source srcset>` image sources are extracted as their own entries (descriptors dropped; `data:` candidates skipped — their embedded commas break the split).
+- Lazy-loading attributes fill in when `src` is a placeholder (empty or `data:`): `data-src`, `data-lazy-src`, `data-original`, `data-lazy`; plus `data-srcset` / `data-lazy-srcset` variants and `<source data-srcset>` (Trafilatura 2.4 parity).
 - `data:` URLs are skipped.
 - Images are deduplicated by `src` (first occurrence kept) in document order.
 - `alt` and `title` are included when present and non-empty (CSS backgrounds have neither).

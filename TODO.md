@@ -163,10 +163,13 @@
 - [x] MathML TeX annotation → `$$…$$` display math in Markdown conversion (#81)
 - [x] `map --limit` + `map --sitemap` (Firecrawl `/map` parity) + sitemap-URL port bug fix (Sitemap/crawl/map shared)
 - [x] CommonMark escaping fixes: `1.`/`123)` line-start markers escaped, `>` single-escaped (#85)
+- [x] Lazy-loading image attrs in `--format images` — `data-src`/`data-lazy-src`/`data-original`/`data-lazy` + `data-srcset`/`data-lazy-srcset`, placeholder-src fallback (#86)
+- [x] Definition lists: `<dl>/<dt>/<dd>` → `- **Term**: definition` bullets; orphan `<dd>` plain bullet (#87)
+- [x] Code-block language hints: `lang-`, `highlight-source-`, `brush:`, `data-lang` variants (#88)
 
 ## In Progress
 
-_None — v16 cycle complete._
+_None — v20 cycle complete._
 
 ### Scorecard — 2026-10, v16 cycle
 
@@ -222,6 +225,33 @@ Researched via web2md itself: Firecrawl `/map` docs (limit, sitemap params confi
 | 83 | `map --limit N` — cap discovered URLs | Firecrawl `/map?limit=` | ✅ Done |
 | 84 | `map --sitemap` — merge sitemap.xml URLs with page-discovered links (deduped) | Firecrawl `/map` `sitemap="include"` | ✅ Done |
 | 85 | CommonMark escaping quality pass — fixture-probe `1.` list starts, leading `-`/`>` in text, backslash-before-punctuation | Trafilatura 2.3.0 CommonMark escaping (#915/#924) | ✅ Done (ordered-list escape + `>` single-escape fixes) |
+
+### Brainstorming v20 — competitive intelligence (dogfooded research)
+
+Researched via web2md itself: Trafilatura 2.4.0 release notes via GitHub API (`fetch https://api.github.com/repos/adbar/trafilatura/releases?per_page=5`). Firecrawl and Jina surfaces fully mined in v3–v5 — no new deterministic gaps. Netscape cookie file (#1156) was already done in v12 (`--cookie-file`).
+
+| # | Feature | Beats | Status |
+|---|---|---|---|
+| 86 | Lazy-loading image attrs in `--format images` (`data-src`, `data-lazy-src`, `data-original`, `data-lazy`, `data-srcset`, `data-lazy-srcset`, `<source data-srcset>`) | Trafilatura 2.4.0 #1169/#1179 | ✅ Done |
+| 87 | Definition lists: `<dl>/<dt>/<dd>` → `- **Term**: definition` bullets | Trafilatura 2.4.0 output formats (#975/#978) | ✅ Done |
+| 88 | Code-block language hints beyond `language-`: `lang-`, `highlight-source-`, `brush:`, `data-lang` | Trafilatura 2.4.0 #1083 | ✅ Done |
+
+**Skipped**: sitemaps-from-caller-text (#983 — no local-file sitemap input in CLI surface); progress bar / URL-derived output names (#976 — UX polish, low value vs current stderr progress); crawl meta-refresh resume (#1046 — meta refresh redirects already handled by redirect following in `browser/`).
+
+### Scorecard — v20 cycle
+
+| Dimension | Score | Evidence |
+|-----------|-------|----------|
+| Correctness & coverage | 5 | 450 tests (up from 445); fixture tests for lazy attrs, `<dl>` rendering, all four language-hint variants |
+| Extraction fidelity | 5 | Lazy-loaded galleries now inventory completely; placeholder-src fallback verified |
+| Conversion quality | 5 | `<dl>` renders as renderer-proof bullets; language hints on code blocks across highlighter ecosystems |
+| CLI ergonomics | 4 | Unchanged — all three features are refinements of existing flags |
+| Maintainability | 4 | 0 clippy warnings; single `extract_language_class` funnel; additive match arms only |
+| Docs alignment | 5 | SPEC/MEMORY/TODO updated in the same change set |
+| Footprint | 5 | No new dependencies |
+| Performance | 4 | One extra attr-probe per `<img>`/`<code>` tag only |
+
+Weakest: CLI ergonomics untouched this cycle — no change needed; candidates for v21 tracked in Brainstorming.
 
 ### Brainstorming v18 — competitive intelligence (dogfooded research)
 

@@ -215,6 +215,19 @@ fn multiple_code_blocks_with_languages() {
 }
 
 #[test]
+fn code_block_language_hint_variants() {
+    let html = r#"<pre><code class="lang-js">1;</code></pre>"#.to_string()
+        + r#"<pre><code class="highlight-source-python">2</code></pre>"#
+        + r#"<pre><code class="brush: rust;">3</code></pre>"#
+        + r#"<pre><code data-lang="go">4</code></pre>"#;
+    let md = PageToMarkdown::convert(&html, false, false, false, &[]).unwrap();
+    assert!(md.contains("```js"), "lang- hint, got: {md}");
+    assert!(md.contains("```python"), "highlight-source- hint, got: {md}");
+    assert!(md.contains("```rust"), "brush: hint, got: {md}");
+    assert!(md.contains("```go"), "data-lang hint, got: {md}");
+}
+
+#[test]
 fn strips_header_tags_by_default() {
     let html = r#"<header><h1>Site Title</h1><nav>Menu</nav></header><p>Article body</p>"#;
     let md = PageToMarkdown::convert(html, false, false, false, &[]).unwrap();

@@ -49,7 +49,14 @@ pub fn extract_images(html: &str, base_url: &str) -> Vec<ImageEntry> {
         let tag = &html[start..=start + end];
         let tag_end = start + end + 1;
 
-        if let Some(src) = extract_attr(tag, "src")
+        // Real `src` wins; empty or `data:` placeholder srcs fall through to
+        // lazy-loading attributes (`data-src`, `data-lazy-src`, …).
+        let placeholder_src = extract_attr(tag, "src")
+            .filter(|s| !s.is_empty() && !s.starts_with("data:"));
+        let lazy_src = ["data-src", "data-lazy-src", "data-original", "data-lazy"]
+            .iter()
+            .find_map(|attr| extract_attr(tag, attr).filter(|s| !s.is_empty()));
+        if let Some(src) = placeholder_src.or(lazy_src)
             && let Some(resolved) = resolve_url(&src, base_url)
                 && seen.insert(resolved.clone()) {
                     let alt = extract_attr(tag, "alt")
@@ -65,7 +72,10 @@ pub fn extract_images(html: &str, base_url: &str) -> Vec<ImageEntry> {
                     });
                 }
         // `srcset` variants (responsive images) — each distinct URL is an entry.
-        if let Some(srcset) = extract_attr(tag, "srcset") {
+        let srcset = extract_attr(tag, "srcset")
+            .or_else(|| extract_attr(tag, "data-srcset"))
+            .or_else(|| extract_attr(tag, "data-lazy-srcset"));
+        if let Some(srcset) = srcset {
             for url in srcset_candidates(&srcset) {
                 if let Some(resolved) = resolve_url(&url, base_url)
                     && seen.insert(resolved.clone())
@@ -93,7 +103,9 @@ pub fn extract_images(html: &str, base_url: &str) -> Vec<ImageEntry> {
         };
         let tag = &html[start..=start + end];
         pos = start + end + 1;
-        let Some(srcset) = extract_attr(tag, "srcset") else {
+        let srcset = extract_attr(tag, "srcset")
+            .or_else(|| extract_attr(tag, "data-srcset"));
+        let Some(srcset) = srcset else {
             continue;
         };
         for url in srcset_candidates(&srcset) {
@@ -299,6 +311,41 @@ mod tests {
         assert_eq!(imgs.len(), 2);
         assert!(imgs[0].src.ends_with("hero.png"));
         assert!(imgs[1].src.ends_with("hero@2x.png"));
+    }
+
+    /// Trafilatura 2.4 #1169 parity: images hidden behind lazy-loading
+    /// attributes are extracted — placeholder `src`/`data:` srcs fall through.
+    #[test]
+    fn images_extract_lazy_loading_attributes() {
+        let html = r#"<html><body>
+        <img src="" data-src="lazy1.png" alt="Lazy one">
+        <img data-lazy-src="lazy2.png">
+        <img src="data:image/gif;base64,AAA" data-original="lazy3.png">
+        <img src="placeholder.png" data-srcset="wide.png 800w" alt="Wide">
+        <picture><source data-srcset="pic.webp" type="image/webp"></picture>
+        <img data-src="nothing.jpg" data-lazy="duplicated.jpg">
+        <img data-lazy="duplicated.jpg">
+        </body></html>"#;
+        let imgs = extract_images(html, "https://example.com/page");
+        let srcs: Vec<&str> = imgs.iter().map(|i| i.src.as_str()).collect();
+        for expected in [
+            "https://example.com/lazy1.png",
+            "https://example.com/lazy2.png",
+            "https://example.com/lazy3.png",
+            "https://example.com/placeholder.png",
+            "https://example.com/wide.png",
+            "https://example.com/nothing.jpg",
+            "https://example.com/duplicated.jpg",
+            "https://example.com/pic.webp",
+        ] {
+            assert!(srcs.contains(&expected), "missing {expected}, got: {srcs:?}");
+        }
+        assert_eq!(imgs.len(), 8, "got: {srcs:?}");
+        // alt preserved from the lazy <img>.
+        assert_eq!(
+            imgs.iter().find(|i| i.src.ends_with("lazy1.png")).and_then(|i| i.alt.clone()).as_deref(),
+            Some("Lazy one")
+        );
     }
 }
 

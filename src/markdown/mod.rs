@@ -2,6 +2,7 @@ use anyhow::Result;
 use std::collections::HashSet;
 use url::Url;
 
+use crate::html_meta::extract_attr;
 use crate::html_util::{find_ci, strip_html_tags};
 
 /// Count characters that appear as Markdown link labels `[text](url)`.
@@ -84,28 +85,45 @@ fn normalize_block(block: &str) -> String {
     block.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Extract language from a `<code class="language-xxx">` tag's class attribute.
-/// Returns None if no language class is found.
+/// Extract a language hint from a `<code>` tag: `class="language-xxx"`,
+/// `class="lang-xxx"`, `class="highlight-source-xxx"`, `class="brush: xxx"`,
+/// or a `data-lang="xxx"` attribute. Returns None if no hint is found.
 fn extract_language_class(tag: &str) -> Option<String> {
-    let class_pos = find_ci(tag, "class=")?;
-    let after = &tag[class_pos + 6..];
-    let mut i = 0;
-    while i < after.len() && after.as_bytes()[i].is_ascii_whitespace() {
-        i += 1;
-    }
-    let quote = *after.as_bytes().get(i)? as char;
-    if quote != '"' && quote != '\'' {
-        return None;
-    }
-    let val_start = i + 1;
-    let val_end = after[val_start..].find(quote)? + val_start;
-    let class_val = &after[val_start..val_end];
-    for cls in class_val.split_whitespace() {
-        if let Some(lang) = cls.strip_prefix("language-")
-            && !lang.is_empty() {
-                return Some(lang.to_string());
+    let class_val = find_ci(tag, "class=").and_then(|class_pos| {
+        let after = &tag[class_pos + 6..];
+        let mut i = 0;
+        while i < after.len() && after.as_bytes()[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let quote = *after.as_bytes().get(i)? as char;
+        if quote != '"' && quote != '\'' {
+            return None;
+        }
+        let val_start = i + 1;
+        let val_end = after[val_start..].find(quote)? + val_start;
+        Some(&after[val_start..val_end])
+    });
+    if let Some(class_val) = class_val {
+        for cls in class_val.split_whitespace() {
+            for prefix in ["language-", "lang-", "highlight-source-"] {
+                if let Some(lang) = cls.strip_prefix(prefix)
+                    && !lang.is_empty() {
+                        return Some(lang.to_string());
+                    }
+            }
+        }
+        // SyntaxHighlighter-style `brush: xxx;` hint.
+        if let Some(bp) = find_ci(class_val, "brush:")
+            && let Some(lang) = class_val[bp + 6..].split_whitespace().next()
+            && !lang.trim_end_matches(';').is_empty() {
+                return Some(lang.trim_end_matches(';').to_string());
             }
     }
+    // `data-lang="xxx"` attribute.
+    if let Some(lang) = extract_attr(tag, "data-lang")
+        && !lang.is_empty() {
+            return Some(lang);
+        }
     None
 }
 

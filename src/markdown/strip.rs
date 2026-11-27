@@ -224,81 +224,94 @@ impl PageToMarkdown {
     /// - Heading self-anchor links: `[Heading](#anchor)` → `Heading`
     /// - `[File:...]` links (Wikipedia file description pages)
     pub(super) fn clean_markdown_noise(md: &str) -> String {
+        use std::sync::OnceLock;
+        struct NoiseRegexes {
+            skip_link: regex::Regex,
+            citation: regex::Regex,
+            bare_citation: regex::Regex,
+            note: regex::Regex,
+            edit: regex::Regex,
+            leftover: regex::Regex,
+            file: regex::Regex,
+            image: regex::Regex,
+            heading_anchor: regex::Regex,
+            setext: regex::Regex,
+            multi_space: regex::Regex,
+        }
+        static NOISE: OnceLock<NoiseRegexes> = OnceLock::new();
+        let re = NOISE.get_or_init(|| NoiseRegexes {
+            // Skip-to-content navigation links (GitHub-style accessibility chrome):
+            // [Skip to content](#start-of-content)
+            skip_link: regex::Regex::new(
+                r"(?i)\[\s*skip to (main )?content\s*\]\(#[^)]*\)"
+            ).unwrap(),
+            // Remove Wikipedia-style citation markers: ^([[ N ]](#cite_note-...))
+            // The pattern is: ^ ( [[ N ]] (#cite_note-...) )
+            citation: regex::Regex::new(
+                r"\^\(\[\[\s*\d+\s*\]\]\(#[^)]*\)\)"
+            ).unwrap(),
+            // Also remove bare citation links without the ^() wrapper: [[ N ]](#cite_note-...)
+            bare_citation: regex::Regex::new(
+                r"\[\[\s*\d+\s*\]\]\(#[^)]*\)"
+            ).unwrap(),
+            // Remove ^([[ note N ]](#cite_note-...)) patterns
+            note: regex::Regex::new(
+                r"\^\(\[\[\s*note\s*\d+\s*\]\]\(#[^)]*\)\)"
+            ).unwrap(),
+            // Remove [edit] links: [ [edit](url) ] or [edit](url)
+            // URLs may contain parens (e.g. Wikipedia article URLs), so match
+            // balanced parens by matching until the closing `)` followed by `]` or end.
+            edit: regex::Regex::new(
+                r"\[?\[edit\]\([^)]*(?:\([^)]*\)[^)]*)*\)\]?"
+            ).unwrap(),
+            // Clean up leftover bracket fragments from partial matches:
+            // `[ <url-suffix>) ]` patterns left after the edit link text was stripped
+            // but the URL contained parens that broke the match.
+            leftover: regex::Regex::new(
+                r"\[\s*&action=edit[^]]*\]"
+            ).unwrap(),
+            // Remove [File:...] links (Wikipedia file description pages)
+            file: regex::Regex::new(r"\[File:[^\]]*\]\([^)]*\)").unwrap(),
+            // Remove [Image:...] links similarly
+            image: regex::Regex::new(r"\[Image:[^\]]*\]\([^)]*\)").unwrap(),
+            // Clean heading self-anchor links: ### [Heading](#anchor) ### → ### Heading ###
+            // Only applies to heading lines (starting with # or containing ===/---)
+            heading_anchor: regex::Regex::new(
+                r"^(#{1,6}\s+)\[([^\]]+)\]\(#[^)]+\)(\s+#{0,6})$"
+            ).unwrap(),
+            // Also handle setext-style headings with anchor links:
+            // [Heading](#anchor)\n=== → Heading\n===
+            setext: regex::Regex::new(
+                r"^\[([^\]]+)\]\(#[^)]+\)$"
+            ).unwrap(),
+            // Clean up extra spaces left by removed elements
+            multi_space: regex::Regex::new(r"  +").unwrap(),
+        });
         let mut result = md.to_string();
 
-        // Skip-to-content navigation links (GitHub-style accessibility chrome):
-        // [Skip to content](#start-of-content)
-        let skip_link_re = regex::Regex::new(
-            r"(?i)\[\s*skip to (main )?content\s*\]\(#[^)]*\)"
-        ).unwrap();
-        result = skip_link_re.replace_all(&result, "").to_string();
+        result = re.skip_link.replace_all(&result, "").to_string();
 
-        // Remove Wikipedia-style citation markers: ^([[ N ]](#cite_note-...))
-        // The pattern is: ^ ( [[ N ]] (#cite_note-...) )
-        let citation_re = regex::Regex::new(
-            r"\^\(\[\[\s*\d+\s*\]\]\(#[^)]*\)\)"
-        ).unwrap();
         // Remove stacked citations (multiple in a row)
         loop {
             let before = result.clone();
-            result = citation_re.replace_all(&result, "").to_string();
+            result = re.citation.replace_all(&result, "").to_string();
             if result == before {
                 break;
             }
         }
-        // Also remove bare citation links without the ^() wrapper: [[ N ]](#cite_note-...)
-        let bare_citation_re = regex::Regex::new(
-            r"\[\[\s*\d+\s*\]\]\(#[^)]*\)"
-        ).unwrap();
         loop {
             let before = result.clone();
-            result = bare_citation_re.replace_all(&result, "").to_string();
+            result = re.bare_citation.replace_all(&result, "").to_string();
             if result == before {
                 break;
             }
         }
-        // Remove ^([[ note N ]](#cite_note-...)) patterns
-        let note_re = regex::Regex::new(
-            r"\^\(\[\[\s*note\s*\d+\s*\]\]\(#[^)]*\)\)"
-        ).unwrap();
-        result = note_re.replace_all(&result, "").to_string();
-
-        // Remove [edit] links: [ [edit](url) ] or [edit](url)
-        // URLs may contain parens (e.g. Wikipedia article URLs), so match
-        // balanced parens by matching until the closing `)` followed by `]` or end.
-        let edit_re = regex::Regex::new(
-            r"\[?\[edit\]\([^)]*(?:\([^)]*\)[^)]*)*\)\]?"
-        ).unwrap();
-        result = edit_re.replace_all(&result, "").to_string();
-
-        // Clean up leftover bracket fragments from partial matches:
-        // `[ <url-suffix>) ]` patterns left after the edit link text was stripped
-        // but the URL contained parens that broke the match.
-        let leftover_re = regex::Regex::new(
-            r"\[\s*&action=edit[^]]*\]"
-        ).unwrap();
-        result = leftover_re.replace_all(&result, "").to_string();
-
-        // Remove [File:...] links (Wikipedia file description pages)
-        let file_re = regex::Regex::new(r"\[File:[^\]]*\]\([^)]*\)").unwrap();
-        result = file_re.replace_all(&result, "").to_string();
-
-        // Remove [Image:...] links similarly
-        let image_re = regex::Regex::new(r"\[Image:[^\]]*\]\([^)]*\)").unwrap();
-        result = image_re.replace_all(&result, "").to_string();
-
-        // Clean heading self-anchor links: ### [Heading](#anchor) ### → ### Heading ###
-        // Only applies to heading lines (starting with # or containing ===/---)
-        let heading_anchor_re = regex::Regex::new(
-            r"^(#{1,6}\s+)\[([^\]]+)\]\(#[^)]+\)(\s+#{0,6})$"
-        ).unwrap();
-        result = heading_anchor_re.replace_all(&result, "$1$2$3").to_string();
-
-        // Also handle setext-style headings with anchor links:
-        // [Heading](#anchor)\n=== → Heading\n===
-        let setext_re = regex::Regex::new(
-            r"^\[([^\]]+)\]\(#[^)]+\)$"
-        ).unwrap();
+        result = re.note.replace_all(&result, "").to_string();
+        result = re.edit.replace_all(&result, "").to_string();
+        result = re.leftover.replace_all(&result, "").to_string();
+        result = re.file.replace_all(&result, "").to_string();
+        result = re.image.replace_all(&result, "").to_string();
+        result = re.heading_anchor.replace_all(&result, "$1$2$3").to_string();
         let lines: Vec<&str> = result.lines().collect();
         let mut cleaned_lines = Vec::with_capacity(lines.len());
         for (i, line) in lines.iter().enumerate() {
@@ -306,7 +319,7 @@ impl PageToMarkdown {
                 && (lines[i + 1].trim().chars().all(|c| c == '=') && lines[i + 1].trim().len() >= 3
                     || lines[i + 1].trim().chars().all(|c| c == '-') && lines[i + 1].trim().len() >= 3);
             if next_is_setext
-                && let Some(caps) = setext_re.captures(line)
+                && let Some(caps) = re.setext.captures(line)
             {
                 cleaned_lines.push(caps.get(1).unwrap().as_str().to_string());
                 continue;
@@ -315,9 +328,7 @@ impl PageToMarkdown {
         }
         result = cleaned_lines.join("\n");
 
-        // Clean up extra spaces left by removed elements
-        let multi_space = regex::Regex::new(r"  +").unwrap();
-        result = multi_space.replace_all(&result, " ").to_string();
+        result = re.multi_space.replace_all(&result, " ").to_string();
 
         result
     }

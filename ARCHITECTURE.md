@@ -159,7 +159,7 @@ URL ──► Browser.fetch() ──► raw HTML       (or headless::render_url 
 | Crate | Role |
 |---|---|
 | `reqwest` | HTTP client (slim features: `native-tls` + `http2` + `charset`) |
-| `tokio` | Async runtime |
+| `tokio` | Async runtime (`rt` + `sync` + `time`, `current_thread` flavor — crawl `JoinSet` tasks are I/O-only) |
 | `scraper` | HTML parsing (html5ever) for `html_to_md` |
 | `readabilityrs` | Mozilla Readability.js port (opt-in, `--features readability`) |
 | `headless_chrome` | Headless Chrome / Chromium via DevTools Protocol (opt-in, `--features headless`) |
@@ -173,7 +173,7 @@ URL ──► Browser.fetch() ──► raw HTML       (or headless::render_url 
 | `futures-util` | Stream utilities for chunked HTTP response (default streaming fetch path) |
 | `mockito` | HTTP mocking in tests (dev) |
 
-No dedicated HTML-to-Markdown, language-detection, or PDF/DOCX-rendering crates are pulled in. All such capabilities are implemented in-house to keep the default binary small (~5 MB release) and the audit surface manageable. The `readabilityrs` crate is gated behind the `readability` cargo feature so the default build stays lean. The `headless_chrome` crate is gated behind the `headless` cargo feature for the same reason.
+No dedicated HTML-to-Markdown, language-detection, or PDF/DOCX-rendering crates are pulled in. All such capabilities are implemented in-house to keep the default binary small (~4.7 MB release) and the audit surface manageable. The `readabilityrs` crate is gated behind the `readability` cargo feature so the default build stays lean. The `headless_chrome` crate is gated behind the `headless` cargo feature for the same reason.
 
 ## Deployment Topology
 
@@ -184,7 +184,7 @@ No dedicated HTML-to-Markdown, language-detection, or PDF/DOCX-rendering crates 
 - Local corpus search: `cargo run -- corpus index ./docs` then `cargo run -- corpus query ./docs <q>`
 - MCP Host: `cargo run -- mcp` (stdio transport)
 - Watch loop: `cargo run -- watch <URL> --every 60` (agent firehose)
-- Release binary: `cargo build --release` (LTO + stripped, ~5 MB)
+- Release binary: `cargo build --release` (LTO + `panic=abort` + stripped, ~4.7 MB)
 - CI/Release: GitHub Actions builds for Linux (x86_64/aarch64), macOS (x86_64/aarch64), Windows (x86_64) on tag push
 
 ## Test Coverage

@@ -9,18 +9,29 @@
 //! - Credit card numbers (13–19 digit groups)
 
 use regex::Regex;
+use std::sync::OnceLock;
+
+struct PiiRegexes {
+    email: Regex,
+    ssn: Regex,
+    credit_card: Regex,
+    phone: Regex,
+}
 
 /// Redact common PII patterns from text, replacing them with `[REDACTED]`.
 pub fn redact_pii(text: &str) -> String {
-    let email = Regex::new(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}").unwrap();
-    let ssn = Regex::new(r"\b\d{3}-\d{2}-\d{4}\b").unwrap();
-    let credit_card = Regex::new(r"\b(?:\d[ -]*?){13,19}\b").unwrap();
-    let phone = Regex::new(r"\b\+?\d{1,3}?[ .-]?\(?\d{1,4}?\)?[ .-]?\d{3,4}[ .-]?\d{4}\b").unwrap();
+    static PII: OnceLock<PiiRegexes> = OnceLock::new();
+    let re = PII.get_or_init(|| PiiRegexes {
+        email: Regex::new(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}").unwrap(),
+        ssn: Regex::new(r"\b\d{3}-\d{2}-\d{4}\b").unwrap(),
+        credit_card: Regex::new(r"\b(?:\d[ -]*?){13,19}\b").unwrap(),
+        phone: Regex::new(r"\b\+?\d{1,3}?[ .-]?\(?\d{1,4}?\)?[ .-]?\d{3,4}[ .-]?\d{4}\b").unwrap(),
+    });
 
-    let text = email.replace_all(text, "[REDACTED_EMAIL]");
-    let text = ssn.replace_all(&text, "[REDACTED_SSN]");
-    let text = credit_card.replace_all(&text, "[REDACTED_CC]");
-    let text = phone.replace_all(&text, "[REDACTED_PHONE]");
+    let text = re.email.replace_all(text, "[REDACTED_EMAIL]");
+    let text = re.ssn.replace_all(&text, "[REDACTED_SSN]");
+    let text = re.credit_card.replace_all(&text, "[REDACTED_CC]");
+    let text = re.phone.replace_all(&text, "[REDACTED_PHONE]");
     text.into_owned()
 }
 

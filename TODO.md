@@ -170,6 +170,10 @@
 - [x] Sitemap expansion budget — 100 child fetches / 50k URLs; exhaustion drains queued children (#90)
 - [x] Bare `&` non-escaping regression test — html-to-markdown v2.5.0 parity (#91)
 - [x] Parse.ly metadata fallbacks — `parsely-title`/`-author`/`-pub-date`/`-tags`/`-section` on all five chains; JSON-LD context handling verified no-gap (#92, #93)
+- [x] Speed/footprint pass v24: tokio `rt-multi-thread` → `rt`+`sync` (`current_thread` runtime — crawl `JoinSet` tasks are I/O-only; no worker-pool startup per command)
+- [x] `futures-util` slimmed to `default-features=false` + `std` (only `StreamExt` used); `cargo update` to latest semver-compatible deps
+- [x] Release `panic = "abort"` — no `catch_unwind` anywhere; with LTO/strip the binary went 5.62 MB → 4.73 MB (-16%)
+- [x] Regex hoists to `OnceLock`: `clean_markdown_noise` (11 patterns → one `NoiseRegexes` struct), `redact_pii` (4), `collect_inline_css` + `first_color_token` in branding.rs — removes 17 per-page regex compiles on batch/crawl paths
 
 ## In Progress
 
@@ -601,3 +605,17 @@ Deterministic gaps still open after v6 (no LLM / no SaaS):
 | 72 | `--format rss` (RSS 2.0) alongside Atom | Trafilatura feed export | ✅ Done |
 | 73 | JSON-LD `Organization` / `Person` profile extractors | Schema.org entity cards | ✅ Done |
 | 74 | Headless `--wait-ms` CLI flag (expose existing HeadlessOptions.wait_ms) | Firecrawl wait delay | ✅ Done |
+### Scorecard — v24 cycle (speed & footprint pass)
+
+| Dimension | Score | Evidence |
+|-----------|-------|----------|
+| Correctness & coverage | 5 | 460 tests green (384 lib + 35 bin + 41 integration) |
+| Extraction fidelity | 4 | Unchanged — no converter edits |
+| Conversion quality | 4 | Unchanged |
+| CLI ergonomics | 4 | Unchanged — zero flag surface delta |
+| Maintainability | 4 | 0 clippy warnings; `NoiseRegexes`/`PiiRegexes` OnceLock structs match existing `RE_MD`/`RE_HTML` conventions |
+| Docs alignment | 5 | ARCHITECTURE (runtime flavor, binary size) / TODO / MEMORY updated |
+| Footprint | 5 | 5.62 → 4.73 MB (-16%); `rt-multi-thread` and futures proc-macro chain dropped |
+| Performance | 4 | No per-run worker-pool spawn; 17 regex compiles removed per converted page on batch/crawl paths |
+
+Weakest: conversion inner loop (per-node string work in `html_to_md.rs`) unprofiled — next cycle candidate: criterion-free micro-bench or a large-fixture timing test before touching the mature module.

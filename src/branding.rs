@@ -147,9 +147,12 @@ pub fn extract_branding(html: &str) -> BrandingProfile {
 }
 
 fn collect_inline_css(html: &str) -> Vec<String> {
-    let re = match Regex::new(r"(?is)<style[^>]*>(.*?)</style>") {
-        Ok(r) => r,
-        Err(_) => return Vec::new(),
+    static STYLE_RE: OnceLock<Option<Regex>> = OnceLock::new();
+    let Some(re) = STYLE_RE
+        .get_or_init(|| Regex::new(r"(?is)<style[^>]*>(.*?)</style>").ok())
+        .as_ref()
+    else {
+        return Vec::new();
     };
     let mut out: Vec<String> = Vec::new();
     for cap in re.captures_iter(html) {
@@ -160,7 +163,10 @@ fn collect_inline_css(html: &str) -> Vec<String> {
 
 fn first_color_token(value: &str) -> Option<String> {
     // Accept `#abc` / `#aabbcc` / `#aabbccdd` (lowercased to canonical form).
-    let hex_re = Regex::new(r"#[0-9a-fA-F]{3,8}").ok()?;
+    static HEX_RE: OnceLock<Option<Regex>> = OnceLock::new();
+    let hex_re = HEX_RE
+        .get_or_init(|| Regex::new(r"#[0-9a-fA-F]{3,8}").ok())
+        .as_ref()?;
     if let Some(c) = hex_re.captures(value) {
         let raw = c[0].to_ascii_lowercase();
         return Some(normalize_hex(&raw));

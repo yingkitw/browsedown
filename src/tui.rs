@@ -60,7 +60,7 @@ pub(crate) fn find_match_backward(lines: &[String], pat: &str, from: usize) -> O
     }
     let matches = |i: &usize| lines[*i].to_lowercase().contains(&pat);
     let from = from.min(lines.len() - 1);
-    (0..from).rev().find(matches).or_else(|| ((from + 1)..lines.len()).rev().find(matches))
+    (0..from).rev().find(matches).or_else(|| (from..lines.len()).rev().find(matches))
 }
 
 /// Minimal base64 encoder (standard alphabet, padded) for OSC 52 clipboard escapes.
@@ -460,5 +460,92 @@ mod tests {
         add_bookmark(&path, "https://b.com").unwrap();
         assert_eq!(load_bookmarks(&path), vec!["https://a.com", "https://b.com"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// Reference base64 decoder used to prove `b64` is spec-conformant.
+        fn b64_decode(s: &str) -> Vec<u8> {
+            fn val(c: u8) -> u32 {
+                match c {
+                    b'A'..=b'Z' => (c - b'A') as u32,
+                    b'a'..=b'z' => (c - b'a' + 26) as u32,
+                    b'0'..=b'9' => (c - b'0' + 52) as u32,
+                    b'+' => 62,
+                    b'/' => 63,
+                    _ => 0,
+                }
+            }
+            let bytes: Vec<u8> = s.bytes().filter(|b| *b != b'=').collect();
+            let mut out = Vec::new();
+            for chunk in bytes.chunks(4) {
+                let n = (0..4).fold(0u32, |acc, i| {
+                    acc | (val(chunk.get(i).copied().unwrap_or(b'A')) << (18 - 6 * i))
+                });
+                out.push((n >> 16) as u8);
+                if chunk.len() > 2 {
+                    out.push((n >> 8) as u8);
+                }
+                if chunk.len() > 3 {
+                    out.push(n as u8);
+                }
+            }
+            out
+        }
+
+        proptest! {
+            /// Viewport contract: window is inside bounds, within height,
+            /// and starts where the clamp says it must.
+            #[test]
+            fn viewport_window_bounds(
+                total in 0usize..10_000,
+                top in 0usize..10_000,
+                height in 0usize..200,
+            ) {
+                let (start, end) = viewport_window(total, top, height);
+                prop_assert!(end <= total);
+                prop_assert!(start <= end);
+                prop_assert_eq!(start, top.min(total.saturating_sub(1)));
+                prop_assert!(end - start <= height.max(1));
+                if total > 0 {
+                    prop_assert!(end > start);
+                }
+            }
+
+            /// b64 is spec-conformant: alphabet + padding shape is fixed and
+            /// a reference decoder round-trips arbitrary bytes.
+            #[test]
+            fn b64_roundtrip_and_shape(data in prop::collection::vec(any::<u8>(), 0..64)) {
+                let enc = b64(&data);
+                prop_assert_eq!(enc.len(), data.len().div_ceil(3) * 4);
+                prop_assert!(enc.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '/' || c == '='));
+                prop_assert!(enc.matches('=').count() <= 2);
+                if enc.contains('=') {
+                    prop_assert!(enc.ends_with('='), "'=' only allowed at tail");
+                }
+                prop_assert_eq!(b64_decode(&enc), data);
+            }
+
+            /// Search contract: a hit's line really contains the pattern
+            /// (case-insensitive); None means no line contains it.
+            #[test]
+            fn find_match_found_implies_contains(
+                lines in prop::collection::vec("[a-zA-Z0-9 ]{0,30}", 1..15),
+                pat in "[a-z]{1,5}",
+                from in any::<prop::sample::Index>(),
+            ) {
+                let from_i = from.index(lines.len());
+                match find_match_forward(&lines, &pat, from_i) {
+                    Some(i) => prop_assert!(lines[i].to_lowercase().contains(&pat.to_lowercase())),
+                    None => prop_assert!(!lines.iter().any(|l| l.to_lowercase().contains(&pat.to_lowercase()))),
+                }
+                match find_match_backward(&lines, &pat, from_i) {
+                    Some(i) => prop_assert!(lines[i].to_lowercase().contains(&pat.to_lowercase())),
+                    None => prop_assert!(!lines.iter().any(|l| l.to_lowercase().contains(&pat.to_lowercase()))),
+                }
+            }
+        }
     }
 }

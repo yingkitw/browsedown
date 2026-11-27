@@ -359,6 +359,9 @@ fn truncate_with_marker(s: &str, max: usize) -> String {
     }
     while cut > 0 && !s[..cut].ends_with(char::is_whitespace) {
         cut -= 1;
+        while cut > 0 && !s.is_char_boundary(cut) {
+            cut -= 1;
+        }
     }
     if cut == 0 {
         cut = max;

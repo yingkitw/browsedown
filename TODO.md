@@ -619,3 +619,28 @@ Deterministic gaps still open after v6 (no LLM / no SaaS):
 | Performance | 4 | No per-run worker-pool spawn; 17 regex compiles removed per converted page on batch/crawl paths |
 
 Weakest: conversion inner loop (per-node string work in `html_to_md.rs`) unprofiled — next cycle candidate: criterion-free micro-bench or a large-fixture timing test before touching the mature module.
+
+### Brainstorming v17 — property-based (formal) testing
+
+| # | Feature | Beats | Status |
+|---|---|---|---|
+| 75 | Property-based test suite (`proptest`, dev-dep) | — | ✅ Done — `tests/property.rs` 36 quantified invariants + `src/tui.rs` inline `mod props`; found & fixed 3 real bugs |
+| 76 | Char-boundary walk-back fix in `mcp.rs::truncate_with_marker` | — | ✅ Done — `&text[..max]` panicked mid-UTF-8 on `--max-length` with any non-ASCII page (CLI + MCP) |
+| 77 | Diff body-line miscount in `diff_markdown.rs::summarize` | — | ✅ Done — diff hunks whose content starts with `+`/`--` were skipped (conservation broke) |
+| 78 | Wrap-around hole in `tui.rs::find_match_backward` | — | ✅ Done — `from` index itself never searched; backward search missed the cursor's own match (forward included it) |
+| 79 | Char-boundary walk-back in `transform.rs::truncate_with_marker` | — | ✅ Done — second while-loop decremented `cut` without re-snapping; `s[..cut]` panicked mid-char |
+
+### Scorecard — v25 cycle (formal methods / property testing)
+
+| Dimension | Score | Evidence |
+|-----------|-------|----------|
+| Correctness & coverage | 5 | 499 tests green (384 lib + 38 bin + 41 integration + 36 property); 3 panic/logic bugs found and fixed by generated cases |
+| Extraction fidelity | 4 | Unchanged — fixes only in truncation/diff/TUI helpers |
+| Conversion quality | 4 | Unchanged |
+| CLI ergonomics | 4 | Unchanged |
+| Maintainability | 4 | 0 clippy warnings; proptest is dev-dep only (no runtime weight); regression seeds persisted (`tests/property.proptest-regressions`, `proptest-regressions/tui.txt`) |
+| Docs alignment | 5 | TODO / MEMORY updated |
+| Footprint | 5 | No production-dep change — binary stays 4.73 MB |
+| Performance | 4 | Unchanged |
+
+Weakest: extraction fidelity & conversion quality — proptest now guards the *helpers*; next cycle could extend generated HTML strategies to assert semantic invariants on `PageToMarkdown::convert` output (idempotence of `strip_markdown`, heading-order preservation).

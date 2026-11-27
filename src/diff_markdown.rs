@@ -96,15 +96,15 @@ pub fn diff_markdown(
 pub fn summarize(diff: &str) -> (usize, usize) {
     let mut added = 0usize;
     let mut removed = 0usize;
-    for line in diff.lines() {
-        if let Some(rest) = line.strip_prefix('+') {
-            if !rest.starts_with("++") {
-                added += 1;
-            }
-        } else if let Some(rest) = line.strip_prefix('-')
-            && !rest.starts_with("--") {
-                removed += 1;
-            }
+    // Skip the `---`/`+++` header lines: every subsequent line is diff body
+    // (` ` context, `+` added, `-` removed). Counting by first char is exact
+    // even when a content line itself starts with `+` or `--`.
+    for line in diff.lines().skip(2) {
+        if line.starts_with('+') {
+            added += 1;
+        } else if line.starts_with('-') {
+            removed += 1;
+        }
     }
     (added, removed)
 }

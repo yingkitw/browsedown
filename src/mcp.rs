@@ -630,11 +630,16 @@ fn tei_paragraphs(text: &str) -> Vec<String> {
 }
 
 /// Truncate `text` to `max` bytes and append a `[truncated]` marker.
+/// The cut point snaps down to a UTF-8 char boundary so multi-byte text never panics.
 pub fn truncate_with_marker(text: &str, max: usize) -> String {
     if text.len() <= max {
         text.to_string()
     } else {
-        format!("{}\n\n[truncated]", &text[..max])
+        let mut cut = max;
+        while !text.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        format!("{}\n\n[truncated]", &text[..cut])
     }
 }
 

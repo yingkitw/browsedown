@@ -351,8 +351,11 @@ impl PageToMarkdown {
         let mut blank_lines = 0;
 
         for line in md.lines() {
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
+            // Trim the end only. Leading whitespace is meaningful inside
+            // fenced code blocks — trimming it destroys the indentation of
+            // every code sample on the page.
+            let trimmed = line.trim_end();
+            if trimmed.trim().is_empty() {
                 blank_lines += 1;
                 if blank_lines <= 2 {
                     out.push('\n');

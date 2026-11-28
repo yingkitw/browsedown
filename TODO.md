@@ -174,10 +174,20 @@
 - [x] `futures-util` slimmed to `default-features=false` + `std` (only `StreamExt` used); `cargo update` to latest semver-compatible deps
 - [x] Release `panic = "abort"` — no `catch_unwind` anywhere; with LTO/strip the binary went 5.62 MB → 4.73 MB (-16%)
 - [x] Regex hoists to `OnceLock`: `clean_markdown_noise` (11 patterns → one `NoiseRegexes` struct), `redact_pii` (4), `collect_inline_css` + `first_color_token` in branding.rs — removes 17 per-page regex compiles on batch/crawl paths
+- [x] **v26 cycle — formal validation of the conversion contract** (`tests/property_convert.rs`): 16 universally-quantified properties over generated documents — independent oracle (a 40-line reference model of the conversion contract) + semantic invariants (noise containment, content fidelity, heading order, structure counts, option contracts) + algebraic laws (determinism, projection stability, absolutization idempotence) + parser cross-checks (CommonMark+GFM structure, emphasis spans)
+- [x] **Bug: code blocks were corrupted** — `clean_markdown_noise` collapsed runs of spaces across the whole document, so code indentation (`    pass`) and inner spacing were destroyed, and code samples that looked like Wikipedia noise were rewritten. The noise cleanup is now fence-aware (`split_code_segments`)
+- [x] **Bug: code indentation destroyed by whitespace trimming** — `PageToMarkdown::clean` trimmed *both* ends of every line; it now trims the end only
+- [x] **Bug: `<hr>` after inline content became a heading** — `---` on the line after a paragraph is a setext underline, so the content silently turned into a heading; the rule now starts its own block
+- [x] **Bug: content after `<blockquote>` was swallowed into the quote** — the `> ` prefix only covers the quote's own lines, so the next element became a lazy continuation; a blank line now ends the quote
+- [x] **Bug: heading self-anchor links were never unwrapped** — the `heading_anchor` regex was anchored to the whole document (`^`/`$` without `(?m)`), but the pipeline always hands over text ending in a newline; the pattern is now line-anchored
+- [x] **Bug: TEI/XML exports collapsed the page into one `<p>`** — the plain-text projection separated blocks with a single newline, so `tei_paragraphs` (blank-line split) found one paragraph; blocks are now separated by a blank line, matching the documented SPEC
+- [x] **Bug: intraword emphasis was never rendered** — `called*branches*` is intraword emphasis, which CommonMark does not render; the emphasis markers now get a word boundary
+- [x] Property restatement: the v25 diff properties claimed "one removed line ⇒ one removal"; joining lines is not the inverse of splitting them, so the precondition is now stated on the document's line count
+- [x] MCP API contract tests: structured `format` returns `result` with an empty `markdown`, the response JSON carries the documented fields, and unsupported `format` / `attributes` without `attr` / `only_with_metadata` without metadata are request errors (SPEC contract, 5 new integration tests)
 
 ## In Progress
 
-_None — v23 cycle complete._
+_None — v26 cycle complete._
 
 ### Scorecard — 2026-10, v16 cycle
 
@@ -644,3 +654,33 @@ Weakest: conversion inner loop (per-node string work in `html_to_md.rs`) unprofi
 | Performance | 4 | Unchanged |
 
 Weakest: extraction fidelity & conversion quality — proptest now guards the *helpers*; next cycle could extend generated HTML strategies to assert semantic invariants on `PageToMarkdown::convert` output (idempotence of `strip_markdown`, heading-order preservation).
+
+### Brainstorming v26 — formal methods over the conversion contract
+
+v25 guarded the *helpers* with properties; v26 states the **conversion pipeline** contract as universally-quantified invariants over generated documents (`tests/property_convert.rs`, 16 properties):
+
+| # | Statement | Kind | Status |
+|---|---|---|---|
+| 94 | Independent oracle — a 40-line reference model of the conversion contract (setext/ATX headings, list markers, link syntax, emphasis, code fences, GFM tables, boilerplate removal) compared line-for-line with the implementation | oracle | ✅ Done |
+| 95 | Semantic invariants — noise containment, content fidelity, heading order/level, table & list counts, option contracts (`include_images` / `include_links` / `include_tables` / `keep_header`) | invariant | ✅ Done |
+| 96 | Structural validity — balanced code fences, two independent heading detectors agree, every `<` escaped, no trailing whitespace | invariant | ✅ Done |
+| 97 | Parser cross-check — a real CommonMark+GFM parser sees the same headings/tables/code blocks/list items/emphasis spans as the source HTML | cross-check | ✅ Done |
+| 98 | Algebraic laws — determinism, plain-text projection stability, link absolutization idempotence | law | ✅ Done |
+| 99 | Export contract — TEI/XML emit one `<p>` per paragraph (the documented SPEC promise) | invariant | ✅ Done |
+
+**7 real defects found and fixed** (none were caught by the 499 hand-written tests): code blocks corrupted by the noise cleanup, code indentation destroyed by line trimming, `<hr>`/`<blockquote>`/table block separation, heading self-anchors never unwrapped, TEI/XML collapsing the page into one `<p>`, and intraword emphasis never rendered.
+
+### Scorecard — v26 cycle (formal methods / conversion contract)
+
+| Dimension | Score | Evidence |
+|-----------|-------|----------|
+| Correctness & coverage | 5 | 529 tests green (393 lib + 38 bin + 46 integration + 36 property + 16 conversion-property); 7 pipeline defects found by generated cases |
+| Extraction fidelity | 5 | Code blocks verbatim (indentation, spacing, noise-looking samples); intraword emphasis renders; paragraph structure survives into plain text / TEI / XML |
+| Conversion quality | 5 | Block boundaries are CommonMark-correct (rule, quote, table, code fence each start their own block); no accidental setext headings |
+| CLI ergonomics | 4 | Unchanged — zero flag surface delta; the fixes are output-side only |
+| Maintainability | 4 | 0 clippy warnings; noise cleanup split into fence-aware segments; `NoiseRegexes` hoisted to module scope |
+| Docs alignment | 5 | TODO / MEMORY / SPEC / AGENTS updated in the same change set |
+| Footprint | 5 | No production-dep change; proptest stays a dev-dep (pulldown-cmark was already a production dep and is reused as the parser oracle) |
+| Performance | 4 | One extra line scan per page (fence segmentation) — negligible; the noise regexes still compile once per process |
+
+Weakest: the properties cover the *Markdown* surface; the structured extractors (`extract_links`, `extract_images`, `extract_product`, …) are only guarded by totality — next cycle candidate: property-based contracts for the structured-output JSON shapes (field presence, dedup, absolutization) and for the crawl/BFS scope rules.

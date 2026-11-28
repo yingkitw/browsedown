@@ -55,7 +55,7 @@ panic = "abort"
 # OpenSSL / Security-framework stack in consumers that already use rustls.
 default = ["native-tls"]
 native-tls = ["reqwest/native-tls"]
-rustls = ["reqwest/rustls-tls"]
+rustls = ["reqwest/rustls"]
 # Opt-in Mozilla Readability.js extraction for article isolation.
 readability = ["dep:readabilityrs"]
 # Opt-in headless Chrome / Chromium rendering for JavaScript-heavy pages.

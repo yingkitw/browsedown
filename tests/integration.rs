@@ -143,6 +143,145 @@ async fn mcp_server_max_length_truncation() {
     mock.assert_async().await;
 }
 
+/// The MCP contract (SPEC): a structured `format` request carries the data
+/// in `result` and leaves `markdown` empty.
+#[tokio::test]
+async fn mcp_structured_format_returns_result_and_empty_markdown() {
+    let mut server = mockito::Server::new_async().await;
+    let mock = server
+        .mock("GET", "/links")
+        .with_status(200)
+        .with_header("content-type", "text/html")
+        .with_body("<html><body><a href=\"/one\">One</a><a href=\"/two\">Two</a></body></html>")
+        .create_async()
+        .await;
+
+    let mcp = McpServer::new().unwrap();
+    let resp = mcp
+        .handle(McpRequest {
+            url: format!("{}/links", server.url()),
+            format: Some("links".to_string()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    assert!(
+        resp.markdown.is_empty(),
+        "structured format must not carry markdown, got: {}",
+        resp.markdown
+    );
+    let result = resp.result.expect("result present");
+    assert_eq!(result.as_array().expect("array").len(), 2);
+    mock.assert_async().await;
+}
+
+/// The MCP response serializes to the documented JSON shape.
+#[tokio::test]
+async fn mcp_response_json_has_documented_fields() {
+    let mut server = mockito::Server::new_async().await;
+    let mock = server
+        .mock("GET", "/shape")
+        .with_status(200)
+        .with_header("content-type", "text/html")
+        .with_body(
+            "<html><head><title>Shape</title></head><body><h1>Title</h1><p>Body.</p></body></html>",
+        )
+        .create_async()
+        .await;
+
+    let mcp = McpServer::new().unwrap();
+    let resp = mcp
+        .handle(McpRequest {
+            url: format!("{}/shape", server.url()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    let json = serde_json::to_value(&resp).unwrap();
+    for field in ["url", "markdown", "title"] {
+        assert!(json.get(field).is_some(), "missing field {field}: {json}");
+    }
+    assert_eq!(json["url"], format!("{}/shape", server.url()));
+    mock.assert_async().await;
+}
+
+/// An unsupported `format` is a request error, not a silent empty result.
+#[tokio::test]
+async fn mcp_rejects_unsupported_format() {
+    let mut server = mockito::Server::new_async().await;
+    let mock = server
+        .mock("GET", "/bad")
+        .with_status(200)
+        .with_header("content-type", "text/html")
+        .with_body("<html><body><p>Body.</p></body></html>")
+        .create_async()
+        .await;
+
+    let mcp = McpServer::new().unwrap();
+    let err = mcp
+        .handle(McpRequest {
+            url: format!("{}/bad", server.url()),
+            format: Some("nonsense".to_string()),
+            ..Default::default()
+        })
+        .await
+        .expect_err("unsupported format must fail");
+    assert!(err.to_string().contains("unsupported"), "got: {err}");
+    mock.assert_async().await;
+}
+
+/// `format: "attributes"` needs at least one `--attr` selector.
+#[tokio::test]
+async fn mcp_attributes_format_requires_attr() {
+    let mut server = mockito::Server::new_async().await;
+    let mock = server
+        .mock("GET", "/attrs")
+        .with_status(200)
+        .with_header("content-type", "text/html")
+        .with_body("<html><body><a href=\"/one\">One</a></body></html>")
+        .create_async()
+        .await;
+
+    let mcp = McpServer::new().unwrap();
+    let err = mcp
+        .handle(McpRequest {
+            url: format!("{}/attrs", server.url()),
+            format: Some("attributes".to_string()),
+            ..Default::default()
+        })
+        .await
+        .expect_err("attributes without attr must fail");
+    assert!(err.to_string().contains("attr"), "got: {err}");
+    mock.assert_async().await;
+}
+
+/// `only_with_metadata` fails when the page has no title or publication date.
+#[tokio::test]
+async fn mcp_only_with_metadata_fails_without_metadata() {
+    let mut server = mockito::Server::new_async().await;
+    let mock = server
+        .mock("GET", "/bare")
+        .with_status(200)
+        .with_header("content-type", "text/html")
+        .with_body("<html><body><p>Body.</p></body></html>")
+        .create_async()
+        .await;
+
+    let mcp = McpServer::new().unwrap();
+    let err = mcp
+        .handle(McpRequest {
+            url: format!("{}/bare", server.url()),
+            only_with_metadata: true,
+            ..Default::default()
+        })
+        .await
+        .expect_err("missing metadata must fail");
+    assert!(err.to_string().contains("only_with_metadata"), "got: {err}");
+    mock.assert_async().await;
+}
+
 #[tokio::test]
 async fn custom_timeout_is_applied() {
     let opts = BrowserOptions {

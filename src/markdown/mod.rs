@@ -148,7 +148,9 @@ fn clean_plain_text(text: &str) -> String {
     let mut out = String::new();
     let mut blank_run = 0usize;
     for line in text.lines() {
-        let trimmed = line.trim();
+        // Trim the end only: leading whitespace is meaningful inside code
+        // blocks (indentation).
+        let trimmed = line.trim_end();
         if trimmed.is_empty() {
             blank_run += 1;
             if blank_run <= 2 {
@@ -696,11 +698,20 @@ impl PageToMarkdown {
                     out.push_str("\n---\n");
                     after_block = true;
                 }
+                // Block-level elements are separated by a blank line so the
+                // paragraph structure survives into plain-text consumers
+                // (`--format text`, CSV, and the TEI/XML `<p>` elements —
+                // without it the whole page collapses into one paragraph).
                 Event::End(TagEnd::Paragraph)
                 | Event::End(TagEnd::Heading(_))
                 | Event::End(TagEnd::BlockQuote(_))
-                | Event::End(TagEnd::CodeBlock)
-                | Event::End(TagEnd::Table)
+                | Event::End(TagEnd::CodeBlock) => {
+                    trim_trailing_plain_space(&mut out);
+                    out.push_str("\n\n");
+                    after_block = true;
+                }
+                // Line-level elements stay on consecutive lines.
+                Event::End(TagEnd::Table)
                 | Event::End(TagEnd::TableHead)
                 | Event::End(TagEnd::TableRow)
                 | Event::End(TagEnd::TableCell)

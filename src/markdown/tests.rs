@@ -903,6 +903,45 @@ fn to_plain_text_strips_list_markers() {
     assert!(!text.contains("* one"));
 }
 
+/// The plain-text projection keeps the paragraph structure: blocks are
+/// separated by a blank line. Without it the TEI/XML exports collapse the
+/// whole page into a single `<p>` element.
+#[test]
+fn to_plain_text_keeps_paragraph_structure() {
+    let md = "# Title\n\nFirst paragraph.\n\nSecond paragraph.";
+    let text = PageToMarkdown::to_plain_text(md);
+    assert_eq!(text, "Title\n\nFirst paragraph.\n\nSecond paragraph.");
+}
+
+/// Code blocks are verbatim source code: their indentation and inner spacing
+/// must survive the Markdown noise cleanup and the whitespace trimming.
+#[test]
+fn code_block_content_survives_conversion() {
+    let html = "<pre><code>if x:\n    pass\n\nfn  y() {}</code></pre>";
+    let md = PageToMarkdown::convert(html, false, false, false, &[]).unwrap();
+    assert!(md.contains("    pass"), "indentation lost, got: {md}");
+    assert!(md.contains("fn  y() {}"), "inner spacing lost, got: {md}");
+}
+
+/// A code sample that looks like Wikipedia noise must not be rewritten.
+#[test]
+fn code_block_is_not_cleaned_as_noise() {
+    let html = "<pre><code>see [[1]](#cite_note-1)</code></pre>";
+    let md = PageToMarkdown::convert(html, false, false, false, &[]).unwrap();
+    assert!(md.contains("[[1]](#cite_note-1)"), "code rewritten, got: {md}");
+}
+
+/// Heading self-anchor links are unwrapped in the real pipeline — not only
+/// when the helper is called with a hand-written string. The pipeline always
+/// hands over text ending in a newline, so the pattern must be line-anchored.
+#[test]
+fn heading_anchor_unwrapped_in_conversion_pipeline() {
+    let html = "<h3><a href=\"#section\">Section</a></h3><p>body text</p>";
+    let md = PageToMarkdown::convert(html, false, false, false, &[]).unwrap();
+    assert!(md.contains("### Section ###"), "anchor not unwrapped, got: {md}");
+    assert!(!md.contains("](#section)"), "anchor survived, got: {md}");
+}
+
 #[test]
 fn inject_code_languages_only_into_opening_fence() {
     let md = "```\nfn main() {}\n```";

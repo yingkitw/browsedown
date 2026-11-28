@@ -5,3 +5,5 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 8c85c6b0713777c10c736d5819738187ca376b310043c5323cfe1f14dfd49a85 # shrinks to md = "𛲜🌀！𑜀𑛀𐠈ꙀAנּ0!A", tokens = 1
+cc f0164771a025886f8e247c06fded93d49ddbcb294b983745510163146a7bccea # shrinks to lines = [""], idx = Index(0)
+cc 10a69efd69b176f54f886d4117a60dd34106b684630b762c3755884a02b3c2f3 # shrinks to lines = ["", "-"], idx = Index(9223372036854775808)

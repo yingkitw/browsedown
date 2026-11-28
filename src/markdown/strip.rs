@@ -1,6 +1,114 @@
 //! Boilerplate removal: stripping scripts, styles, nav/footer/aside noise, images,
 //! tables, iframes, comments, selector-targeted elements, and Markdown noise cleanup.
 use super::*;
+use std::sync::OnceLock;
+
+/// Compiled Markdown-noise patterns. Grouped in one struct behind a single
+/// `OnceLock` so the pipeline compiles them once per process, not once per
+/// page (batch/crawl paths convert many pages per run).
+struct NoiseRegexes {
+    skip_link: regex::Regex,
+    citation: regex::Regex,
+    bare_citation: regex::Regex,
+    note: regex::Regex,
+    edit: regex::Regex,
+    leftover: regex::Regex,
+    file: regex::Regex,
+    image: regex::Regex,
+    heading_anchor: regex::Regex,
+    setext: regex::Regex,
+    multi_space: regex::Regex,
+}
+
+static NOISE: OnceLock<NoiseRegexes> = OnceLock::new();
+
+fn noise_regexes() -> &'static NoiseRegexes {
+    NOISE.get_or_init(|| NoiseRegexes {
+        // Skip-to-content navigation links (GitHub-style accessibility chrome):
+        // [Skip to content](#start-of-content)
+        skip_link: regex::Regex::new(
+            r"(?i)\[\s*skip to (main )?content\s*\]\(#[^)]*\)"
+        ).unwrap(),
+        // Remove Wikipedia-style citation markers: ^([[ N ]](#cite_note-...))
+        // The pattern is: ^ ( [[ N ]] (#cite_note-...) )
+        citation: regex::Regex::new(
+            r"\^\(\[\[\s*\d+\s*\]\]\(#[^)]*\)\)"
+        ).unwrap(),
+        // Also remove bare citation links without the ^() wrapper: [[ N ]](#cite_note-...)
+        bare_citation: regex::Regex::new(
+            r"\[\[\s*\d+\s*\]\]\(#[^)]*\)"
+        ).unwrap(),
+        // Remove ^([[ note N ]](#cite_note-...)) patterns
+        note: regex::Regex::new(
+            r"\^\(\[\[\s*note\s*\d+\s*\]\]\(#[^)]*\)\)"
+        ).unwrap(),
+        // Remove [edit] links: [ [edit](url) ] or [edit](url)
+        // URLs may contain parens (e.g. Wikipedia article URLs), so match
+        // balanced parens by matching until the closing `)` followed by `]` or end.
+        edit: regex::Regex::new(
+            r"\[?\[edit\]\([^)]*(?:\([^)]*\)[^)]*)*\)\]?"
+        ).unwrap(),
+        // Clean up leftover bracket fragments from partial matches:
+        // `[ <url-suffix>) ]` patterns left after the edit link text was stripped
+        // but the URL contained parens that broke the match.
+        leftover: regex::Regex::new(
+            r"\[\s*&action=edit[^]]*\]"
+        ).unwrap(),
+        // Remove [File:...] links (Wikipedia file description pages)
+        file: regex::Regex::new(r"\[File:[^\]]*\]\([^)]*\)").unwrap(),
+        // Remove [Image:...] links similarly
+        image: regex::Regex::new(r"\[Image:[^\]]*\]\([^)]*\)").unwrap(),
+        // Clean heading self-anchor links: ### [Heading](#anchor) ### → ### Heading ###
+        // `(?m)` anchors the pattern to a single line: without it `^`/`$`
+        // match the whole document, so the unwrap never fires on a real
+        // conversion (the pipeline always hands over text ending in a
+        // newline).
+        heading_anchor: regex::Regex::new(
+            r"(?m)^(#{1,6}\s+)\[([^\]]+)\]\(#[^)]+\)(\s+#{0,6})$"
+        ).unwrap(),
+        // Also handle setext-style headings with anchor links:
+        // [Heading](#anchor)\n=== → Heading\n===
+        setext: regex::Regex::new(
+            r"^\[([^\]]+)\]\(#[^)]+\)$"
+        ).unwrap(),
+        // Clean up extra spaces left by removed elements
+        multi_space: regex::Regex::new(r"  +").unwrap(),
+    })
+}
+
+/// Split a Markdown document into fenced-code and plain segments.
+///
+/// Returns `(is_code, text)` pairs; concatenating every `text` reproduces the
+/// input exactly. A fence opens on a line starting with three or more
+/// backticks and closes on a line of backticks at least as long as the
+/// opener with nothing else on it (CommonMark's rule, simplified).
+fn split_code_segments(md: &str) -> Vec<(bool, String)> {
+    let mut segments: Vec<(bool, String)> = Vec::new();
+    let mut in_code = false;
+    let mut fence_len = 0usize;
+    for line in md.split_inclusive('\n') {
+        let trimmed = line.trim();
+        let ticks = trimmed.chars().take_while(|c| *c == '`').count();
+        let mut line_is_code = in_code;
+        if ticks >= 3 {
+            if in_code {
+                if ticks >= fence_len && trimmed[ticks..].trim().is_empty() {
+                    in_code = false;
+                    fence_len = 0;
+                }
+            } else {
+                in_code = true;
+                fence_len = ticks;
+            }
+            line_is_code = true;
+        }
+        match segments.last_mut() {
+            Some((code, buf)) if *code == line_is_code => buf.push_str(line),
+            _ => segments.push((line_is_code, line.to_string())),
+        }
+    }
+    segments
+}
 
 impl PageToMarkdown {
     /// Remove `<img>` tags (case-insensitive). Self-closing (`/>`) or plain (`>`) both handled.
@@ -223,70 +331,26 @@ impl PageToMarkdown {
     /// - `[edit]` links in section headings
     /// - Heading self-anchor links: `[Heading](#anchor)` → `Heading`
     /// - `[File:...]` links (Wikipedia file description pages)
+    ///
+    /// Fenced code blocks are protected: their content is verbatim source
+    /// code and must survive untouched. Collapsing double spaces alone
+    /// destroys indentation (a Python snippet loses its leading spaces),
+    /// and citation/`[edit]` stripping rewrites sample code.
     pub(super) fn clean_markdown_noise(md: &str) -> String {
-        use std::sync::OnceLock;
-        struct NoiseRegexes {
-            skip_link: regex::Regex,
-            citation: regex::Regex,
-            bare_citation: regex::Regex,
-            note: regex::Regex,
-            edit: regex::Regex,
-            leftover: regex::Regex,
-            file: regex::Regex,
-            image: regex::Regex,
-            heading_anchor: regex::Regex,
-            setext: regex::Regex,
-            multi_space: regex::Regex,
+        let re = noise_regexes();
+        let mut result = String::with_capacity(md.len());
+        for (is_code, segment) in split_code_segments(md) {
+            if is_code {
+                result.push_str(&segment);
+            } else {
+                result.push_str(&Self::clean_markdown_segment(&segment, re));
+            }
         }
-        static NOISE: OnceLock<NoiseRegexes> = OnceLock::new();
-        let re = NOISE.get_or_init(|| NoiseRegexes {
-            // Skip-to-content navigation links (GitHub-style accessibility chrome):
-            // [Skip to content](#start-of-content)
-            skip_link: regex::Regex::new(
-                r"(?i)\[\s*skip to (main )?content\s*\]\(#[^)]*\)"
-            ).unwrap(),
-            // Remove Wikipedia-style citation markers: ^([[ N ]](#cite_note-...))
-            // The pattern is: ^ ( [[ N ]] (#cite_note-...) )
-            citation: regex::Regex::new(
-                r"\^\(\[\[\s*\d+\s*\]\]\(#[^)]*\)\)"
-            ).unwrap(),
-            // Also remove bare citation links without the ^() wrapper: [[ N ]](#cite_note-...)
-            bare_citation: regex::Regex::new(
-                r"\[\[\s*\d+\s*\]\]\(#[^)]*\)"
-            ).unwrap(),
-            // Remove ^([[ note N ]](#cite_note-...)) patterns
-            note: regex::Regex::new(
-                r"\^\(\[\[\s*note\s*\d+\s*\]\]\(#[^)]*\)\)"
-            ).unwrap(),
-            // Remove [edit] links: [ [edit](url) ] or [edit](url)
-            // URLs may contain parens (e.g. Wikipedia article URLs), so match
-            // balanced parens by matching until the closing `)` followed by `]` or end.
-            edit: regex::Regex::new(
-                r"\[?\[edit\]\([^)]*(?:\([^)]*\)[^)]*)*\)\]?"
-            ).unwrap(),
-            // Clean up leftover bracket fragments from partial matches:
-            // `[ <url-suffix>) ]` patterns left after the edit link text was stripped
-            // but the URL contained parens that broke the match.
-            leftover: regex::Regex::new(
-                r"\[\s*&action=edit[^]]*\]"
-            ).unwrap(),
-            // Remove [File:...] links (Wikipedia file description pages)
-            file: regex::Regex::new(r"\[File:[^\]]*\]\([^)]*\)").unwrap(),
-            // Remove [Image:...] links similarly
-            image: regex::Regex::new(r"\[Image:[^\]]*\]\([^)]*\)").unwrap(),
-            // Clean heading self-anchor links: ### [Heading](#anchor) ### → ### Heading ###
-            // Only applies to heading lines (starting with # or containing ===/---)
-            heading_anchor: regex::Regex::new(
-                r"^(#{1,6}\s+)\[([^\]]+)\]\(#[^)]+\)(\s+#{0,6})$"
-            ).unwrap(),
-            // Also handle setext-style headings with anchor links:
-            // [Heading](#anchor)\n=== → Heading\n===
-            setext: regex::Regex::new(
-                r"^\[([^\]]+)\]\(#[^)]+\)$"
-            ).unwrap(),
-            // Clean up extra spaces left by removed elements
-            multi_space: regex::Regex::new(r"  +").unwrap(),
-        });
+        result
+    }
+
+    /// Apply the noise patterns to one segment that contains no fenced code.
+    fn clean_markdown_segment(md: &str, re: &NoiseRegexes) -> String {
         let mut result = md.to_string();
 
         result = re.skip_link.replace_all(&result, "").to_string();
@@ -312,6 +376,10 @@ impl PageToMarkdown {
         result = re.file.replace_all(&result, "").to_string();
         result = re.image.replace_all(&result, "").to_string();
         result = re.heading_anchor.replace_all(&result, "$1$2$3").to_string();
+        // Line-based setext handling. The segment's exact line endings are
+        // preserved: joining the lines back must not swallow the trailing
+        // newline, or the next segment would be glued onto this one.
+        let had_trailing_newline = result.ends_with('\n');
         let lines: Vec<&str> = result.lines().collect();
         let mut cleaned_lines = Vec::with_capacity(lines.len());
         for (i, line) in lines.iter().enumerate() {
@@ -327,6 +395,9 @@ impl PageToMarkdown {
             cleaned_lines.push(line.to_string());
         }
         result = cleaned_lines.join("\n");
+        if had_trailing_newline {
+            result.push('\n');
+        }
 
         result = re.multi_space.replace_all(&result, " ").to_string();
 

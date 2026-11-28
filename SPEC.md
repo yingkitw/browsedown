@@ -339,7 +339,7 @@ Fields containing commas, quotes, or newlines are RFC 4180–escaped. The `text`
 
 ### CLI `--format tei` Output
 
-Trafilatura-style TEI XML with metadata in `teiHeader` and plain-text paragraphs in `div type="entry"`:
+Trafilatura-style TEI XML with metadata in `teiHeader` and plain-text paragraphs in `div type="entry"` — one `<p>` element per Markdown block:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -379,7 +379,7 @@ Special characters in text and attribute values are XML-escaped. Language, page 
 
 ### CLI `--format xml` Output
 
-Trafilatura-style plain XML:
+Trafilatura-style plain XML — one `<p>` element per Markdown block:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -422,13 +422,14 @@ Trafilatura-style plain XML:
      - Ordered-list markers at line start (`1.`, `123)`) are escaped so numbered paragraphs stay paragraphs (1–9 digits, CommonMark rule); `>` is single-escaped everywhere
      - Tolerant of malformed/unclosed tags (html5ever tree repair)
    - Inject languages into opening fenced code blocks only (` ```rust `; closing fences stay bare)
+   - Block boundaries: every block-level construct starts its own Markdown block. A rule, code fence, or table header row directly after a paragraph line is a *lazy continuation* (or a setext heading underline) in CommonMark, and content after a `> ` quote would be swallowed into the quote — each is separated by a blank line
    - Deduplicate repeated paragraph-level blocks (>20 chars, first occurrence kept)
-   - Clean Markdown noise: Wikipedia citation markers (`^([[ N ]](#cite_note-…))`), `[edit]` section links, `[File:…]`/`[Image:…]` links, heading self-anchor unwrapping (`### [Title](#anchor) ###` → `### Title ###`)
-   - Collapse excessive whitespace
+   - Clean Markdown noise: Wikipedia citation markers (`^([[ N ]](#cite_note-…))`), `[edit]` section links, `[File:…]`/`[Image:…]` links, heading self-anchor unwrapping (`### [Title](#anchor) ###` → `### Title ###`). Fenced code blocks are excluded — their content is verbatim source code
+   - Collapse excessive whitespace (line ends only — leading whitespace is code indentation)
    - Append JSON-LD Product details (`## Product details`) for product pages when name/brand/SKU/price are available
    - Extract comments from forum/thread pages (detects `class="comment"`, `id="comment-N"`, `data-testid="comment"`, `data-author`; extracts author + text + nesting depth; appends as `## Comments` section with blockquotes and indentation)
 5. **PageToMarkdown.absolutize_links()** → convert relative URLs in `[text](url)` patterns to absolute URLs using the page URL as base
-6. **PageToMarkdown.to_plain_text()** → strip Markdown syntax when `--format text` (optional; uses `pulldown-cmark` event walk)
+6. **PageToMarkdown.to_plain_text()** → strip Markdown syntax when `--format text` (optional; uses `pulldown-cmark` event walk). Block-level elements are separated by a blank line, so the paragraph structure survives into `--format text`, the CSV `text` column, and the TEI/XML `<p>` elements
 7. **render_markdown_ansi()** → ANSI-styled terminal output (when `--render` or `browse`)
    - Headings: bold + color-coded by level
    - Links: underlined cyan (with `[N]` numbers in browse mode)
@@ -827,6 +828,7 @@ Non-2xx responses are logged to stderr; the local fetch result is still printed 
 
 ## Quality Bar
 
-- All features have unit and integration tests (395 tests across lib, main, and integration suites at last count)
+- All features have unit and integration tests (529 tests across lib, main, integration, and property suites at last count)
 - `cargo build` and `cargo test` must pass before merge
 - `cargo clippy` passes with 0 warnings
+- The HTML→Markdown conversion contract is stated as universally-quantified properties over generated documents (`tests/property_convert.rs`): an independent oracle plus semantic, structural, and algebraic invariants, cross-checked against a CommonMark parser

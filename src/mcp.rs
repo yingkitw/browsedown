@@ -1758,9 +1758,22 @@ mod tests {
         assert!(tei.contains("<p>Second &lt;para&gt; with &amp; ampersand.</p>"));
     }
 
+    /// The TEI/XML exports keep the paragraph structure: one `<p>` per
+    /// paragraph, not one `<p>` for the whole page.
     #[test]
-    fn frontmatter_includes_all_fields() {
-        let meta = PageMetadata {
+    fn to_tei_and_to_xml_emit_one_p_per_paragraph() {
+        let meta = PageMetadata::default();
+        let text = "First paragraph.\n\nSecond paragraph.\n\nThird paragraph.";
+        let tei = meta.to_tei("https://example.com/a", text);
+        let xml = meta.to_xml("https://example.com/a", text);
+        let tei_body = tei.split("<div type=\"entry\">").nth(1).unwrap();
+        let xml_body = xml.split("<main>").nth(1).unwrap();
+        assert_eq!(tei_body.matches("<p>").count(), 3, "tei: {tei}");
+        assert_eq!(xml_body.matches("<p>").count(), 3, "xml: {xml}");
+    }
+
+    #[test]
+    fn frontmatter_includes_all_fields() {        let meta = PageMetadata {
             title: Some("Test Title".to_string()),
             description: Some("A description".to_string()),
             author: Some("Author Name".to_string()),

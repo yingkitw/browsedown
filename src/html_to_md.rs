@@ -115,9 +115,11 @@ fn convert_element(
     match tag {
         "br" => out.push_str("  \n"),
         "hr" => {
-            out.push('\n');
-            out.push_str("---");
-            out.push('\n');
+            // A blank line before the rule: without it, `---` directly after
+            // inline content (an image, a bare text node) is parsed as a
+            // setext heading underline, so the content silently becomes a
+            // heading instead of a horizontal rule.
+            out.push_str("\n\n---\n\n");
         }
         "img" => {
             if in_anchor {
@@ -216,6 +218,10 @@ fn convert_element(
             }
         }
         "em" | "i" => {
+            // Word boundary before the markers: `called*branches*` is
+            // intraword emphasis, which CommonMark does not render — the
+            // asterisks would show up literally in the output.
+            ensure_inline_break(out);
             let mut inner = String::new();
             convert_children(element, &mut inner, false, false, in_anchor);
             let trimmed = inner.trim();
@@ -264,6 +270,11 @@ fn convert_element(
                     out.push('\n');
                 }
             }
+            // Blank line after the quote: without it the next element is a
+            // lazy continuation of the quoted paragraph (the `> ` prefix
+            // only covers the quote's own lines), so following content —
+            // an image, a table — would be swallowed into the quote.
+            out.push('\n');
         }
         "ul" | "ol" | "menu" => convert_list(element, out, tag == "ol"),
         "li" => {
@@ -280,7 +291,9 @@ fn convert_element(
             out.push_str("\n\n");
         }
         "table" => {
-            out.push('\n');
+            // Blank line before the table: a header row directly after a
+            // paragraph line is a lazy continuation, not a table.
+            out.push_str("\n\n");
             out.push_str(&convert_table(element));
             out.push('\n');
         }
@@ -833,5 +846,63 @@ mod tests {
         assert!(md.contains("%3C"), "expected %3C for < in URL, got: {md}");
         assert!(md.contains("%3E"), "expected %3E for > in URL, got: {md}");
         assert!(!md.contains("<test>"), "raw angle brackets should not appear in URL, got: {md}");
+    }
+
+    /// Emphasis glued to a word needs a word boundary: `called*branches*` is
+    /// intraword emphasis, which CommonMark does not render — the asterisks
+    /// would appear literally.
+    #[test]
+    fn emphasis_next_to_text_gets_a_word_boundary() {
+        let md = parse_html("<p>called<em>branches</em> here</p>");
+        assert!(md.contains("called *branches*"), "got: {md}");
+    }
+
+    /// A rule directly after inline content must stay a rule: `---` on the
+    /// line after a paragraph is a setext heading underline, so the content
+    /// would silently become a heading.
+    #[test]
+    fn rule_after_inline_content_is_not_a_heading() {
+        let md = parse_html(r#"<img src="a.png" alt="a"><hr>"#);
+        let lines: Vec<&str> = md.lines().collect();
+        let rule_at = lines
+            .iter()
+            .position(|l| l.trim() == "---")
+            .expect("rule present");
+        assert!(
+            rule_at > 0 && lines[rule_at - 1].trim().is_empty(),
+            "rule must start its own block, got: {md}"
+        );
+    }
+
+    /// Content after a quote must not be absorbed into it: the `> ` prefix
+    /// only covers the quote's own lines, so without a blank line the next
+    /// element is a lazy continuation of the quoted paragraph.
+    #[test]
+    fn content_after_blockquote_is_not_swallowed() {
+        let md = parse_html(r#"<blockquote>quoted</blockquote><img src="a.png" alt="a">"#);
+        let image_line = md
+            .lines()
+            .find(|l| l.contains("![a]"))
+            .expect("image present");
+        assert!(
+            !image_line.starts_with('>'),
+            "image must not be inside the quote, got: {md}"
+        );
+    }
+
+    /// A table directly after inline content must stay a table: a header row
+    /// on the line after a paragraph is a lazy continuation.
+    #[test]
+    fn table_after_inline_content_stays_a_table() {
+        let md = parse_html(r#"<img src="a.png" alt="a"><table><tr><td>x</td></tr></table>"#);
+        let table_line = md
+            .lines()
+            .find(|l| l.starts_with('|'))
+            .expect("table row present");
+        let index = md.lines().position(|l| l == table_line).unwrap();
+        assert!(
+            index == 0 || md.lines().nth(index - 1).unwrap().trim().is_empty(),
+            "table must start its own block, got: {md}"
+        );
     }
 }

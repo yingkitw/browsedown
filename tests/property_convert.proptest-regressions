@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc d7b84b83e1c87604918c45d43c328ecd8adc166719c7f663a3346ea8b7381953 # shrinks to blocks = [Quote("a 0"), Img("0.png", "a 1"), Table([["a 2"]])]
+cc 94afbc70ac11582e146fc3f0571e1a8d9ea4c2a850e8f2e7510743c5304c6e8c # shrinks to blocks = [Inline("A", "a", "a 0")]

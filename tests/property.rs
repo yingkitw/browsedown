@@ -202,6 +202,11 @@ proptest! {
 
     /// Deleting exactly one line yields exactly one removal — even when that
     /// line's content starts with `-` (the `---`/`-foo` adversarial case).
+    ///
+    /// Guard: the edit must shorten the document by exactly one line. Joining
+    /// lines is not the inverse of splitting them (removing the last line of
+    /// `["", "-"]` yields `""`, which has *no* lines), so the precondition is
+    /// stated on the document, not on the line vector.
     #[test]
     fn diff_counts_deleted_line_even_when_dashed(
         lines in prop::collection::vec(md_line(), 1..30),
@@ -213,12 +218,19 @@ proptest! {
             .filter(|(j, _)| *j != i)
             .map(|(_, l)| l.clone())
             .collect();
-        let (added, removed) = summarize(&diff_markdown("a", &a, "b", &b.join("\n")));
+        let b = b.join("\n");
+        if a.lines().count() != b.lines().count() + 1 {
+            return Ok(());
+        }
+        let (added, removed) = summarize(&diff_markdown("a", &a, "b", &b));
         prop_assert_eq!((added, removed), (0, 1));
     }
 
     /// Inserting exactly one line yields exactly one addition — even when the
     /// inserted line's content starts with `+`.
+    ///
+    /// Guard: as above, the edit must lengthen the document by exactly one
+    /// line.
     #[test]
     fn diff_counts_inserted_line_even_when_plussed(
         lines in prop::collection::vec(md_line(), 0..30),
@@ -229,7 +241,11 @@ proptest! {
         let a = lines.join("\n");
         let mut b = lines.clone();
         b.insert(i, extra);
-        let (added, removed) = summarize(&diff_markdown("a", &a, "b", &b.join("\n")));
+        let b = b.join("\n");
+        if b.lines().count() != a.lines().count() + 1 {
+            return Ok(());
+        }
+        let (added, removed) = summarize(&diff_markdown("a", &a, "b", &b));
         prop_assert_eq!((added, removed), (1, 0));
     }
 
